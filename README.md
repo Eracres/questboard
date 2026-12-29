@@ -7,12 +7,22 @@ y terminan en **Botín conseguido** 🏆, donde otorgan XP a su aventurero.
 
 ## Demo
 
-https://questboard.vercel.app — pública, sin registro y sin coste.
+https://questboard-rho.vercel.app — pública, sin registro y sin coste.
 
 ## Qué incluye
 
 - Tablero con 3 columnas y **drag & drop**, más botones ←/→ accesibles por teclado.
 - Crear, editar y retirar misiones con dificultad (fácil/media/épica) y XP según dificultad.
+- **Clases de misión** (combate, exploración, diplomacia, artesanía, magia, suministros),
+  **prioridades** y **fechas límite** con avisos de vencimiento (vencida / vence hoy / pronto).
+- **Buscador y filtros** por aventurero, clase, dificultad, prioridad y solo vencidas;
+  orden automático por prioridad y fecha.
+- **Estadísticas del gremio**: completadas, XP total, racha de días, por vencer y
+  **ranking de la party** con niveles.
+- **Logros/insignias** desbloqueables (primera sangre, matadragones, racha ardiente…),
+  registrados en la crónica al desbloquearse.
+- **Exportar/importar el tablero en JSON** y **compartir un resumen** del gremio
+  (Web Share con copia al portapapeles como fallback).
 - Equipo de aventureros demo con **XP y niveles** según misiones completadas.
 - **Comentarios** por misión y **crónica del gremio** (registro de actividad).
 - Persistencia en `localStorage` y **sincronización en tiempo real entre pestañas**
@@ -49,4 +59,4 @@ npm run build
 
 - Salas compartidas con enlace de invitación y presencia en vivo.
 - Login opcional y tableros privados por gremio.
-- Etiquetas, fechas límite y logros desbloqueables.
+- Notificaciones de vencimiento y misiones recurrentes.
