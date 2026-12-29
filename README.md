@@ -1,2 +1,52 @@
-# questboard
-QuestBoard — tablero colaborativo de misiones en tiempo real, construido con Next.js y TypeScript
+# 🗡️ QuestBoard
+
+Tablero colaborativo de misiones friki en tiempo real, construido con **Next.js + TypeScript + Tailwind CSS**.
+
+Tus tareas son misiones de gremio: se publican en la **Taberna** 🍺, pasan **En aventura** ⚔️
+y terminan en **Botín conseguido** 🏆, donde otorgan XP a su aventurero.
+
+## Demo
+
+https://questboard.vercel.app — pública, sin registro y sin coste.
+
+## Qué incluye
+
+- Tablero con 3 columnas y **drag & drop**, más botones ←/→ accesibles por teclado.
+- Crear, editar y retirar misiones con dificultad (fácil/media/épica) y XP según dificultad.
+- Equipo de aventureros demo con **XP y niveles** según misiones completadas.
+- **Comentarios** por misión y **crónica del gremio** (registro de actividad).
+- Persistencia en `localStorage` y **sincronización en tiempo real entre pestañas**
+  (`BroadcastChannel` + evento `storage`): abre la demo en dos pestañas y mueve una misión.
+- SEO básico: metadatos, Open Graph, sitemap y robots.
+- Tests de la lógica del tablero con `node:test`.
+
+## Tiempo real real: arquitectura preparada
+
+La demo sincroniza entre pestañas del mismo navegador. Para colaboración entre personas
+distintas, la capa de estado (`src/lib/board.ts`, funciones puras) está pensada para
+sustituir el transporte local por un servicio de tiempo real sin tocar la UI:
+
+1. **Transporte**: websockets (p. ej. Pusher/Ably) o Supabase Realtime; cada acción
+   (`addQuest`, `moveQuest`, `addComment`…) se emite como evento y se aplica con las
+   mismas funciones puras en cada cliente.
+2. **Persistencia**: base de datos (Postgres) con tablas `boards`, `quests`, `comments`,
+   `members` y permisos por tablero.
+3. **Presencia**: avatares en vivo de quién está mirando el tablón.
+4. **Conflictos**: orden de eventos del servidor como fuente de verdad; la UI ya trata
+   el estado como inmutable, así que reconciliar es aplicar eventos en orden.
+
+## Desarrollo
+
+```bash
+npm install
+npm run dev
+npm run typecheck
+npm test
+npm run build
+```
+
+## Roadmap
+
+- Salas compartidas con enlace de invitación y presencia en vivo.
+- Login opcional y tableros privados por gremio.
+- Etiquetas, fechas límite y logros desbloqueables.
