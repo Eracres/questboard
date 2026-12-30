@@ -1,3 +1,7 @@
+import { defaultAvatarFor, isAvatarId, type AvatarId } from "./avatars.ts";
+
+export { PIXEL_AVATARS, AVATAR_IDS, isAvatarId, defaultAvatarFor, type AvatarId } from "./avatars.ts";
+
 export type ColumnId = "taberna" | "aventura" | "botin";
 export type Difficulty = "facil" | "media" | "epica";
 export type QuestTag = "combate" | "exploracion" | "diplomacia" | "artesania" | "magia" | "suministros";
@@ -9,7 +13,7 @@ export interface Quest {
   xp: number; difficulty: Difficulty; assignee: string; comments: QuestComment[];
   tag: QuestTag; priority: Priority; dueDate: string | null; completedAt: number | null;
 }
-export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string }
+export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string; avatar: AvatarId }
 export type Player = Adventurer;
 export interface ActivityItem { id: string; text: string; at: number }
 export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[] }
@@ -31,10 +35,10 @@ export const PLAYER_EMOJIS = ["🛡️","🧙","🌙","🪓","🏹","✨","🎵"
 export const PLAYER_COLORS = ["#f59e0b","#38bdf8","#a78bfa","#34d399","#fb7185","#facc15","#22d3ee","#f97316","#e879f9","#94a3b8"];
 
 export const PARTY: Adventurer[] = [
-  { id: "sergio", name: "Sergio", role: "Paladín del código", emoji: "🛡️", color: "#f59e0b" },
-  { id: "niko", name: "Niko", role: "Mago de la Mark 50", emoji: "🧙", color: "#38bdf8" },
-  { id: "luna", name: "Luna", role: "Pícara sigilosa", emoji: "🌙", color: "#a78bfa" },
-  { id: "bruno", name: "Bruno", role: "Bárbaro amable", emoji: "🪓", color: "#34d399" },
+  { id: "sergio", name: "Sergio", role: "Paladín del código", emoji: "🛡️", color: "#f59e0b", avatar: "paladin" },
+  { id: "niko", name: "Niko", role: "Mago de la Mark 50", emoji: "🧙", color: "#38bdf8", avatar: "maga" },
+  { id: "luna", name: "Luna", role: "Pícara sigilosa", emoji: "🌙", color: "#a78bfa", avatar: "picaro" },
+  { id: "bruno", name: "Bruno", role: "Bárbaro amable", emoji: "🪓", color: "#34d399", avatar: "barbaro" },
 ];
 export const defaultPlayers = (): Adventurer[] => PARTY.map((p) => ({ ...p }));
 
@@ -290,7 +294,7 @@ export function unlockedAchievements(state: BoardState, now = Date.now()): Achie
 
 /* ---------- Exportar / importar / compartir ---------- */
 export function exportBoard(state: BoardState, now = Date.now()): string {
-  return JSON.stringify({ app: "questboard", version: 3, exportedAt: new Date(now).toISOString(), state }, null, 2);
+  return JSON.stringify({ app: "questboard", version: 4, exportedAt: new Date(now).toISOString(), state }, null, 2);
 }
 
 function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | null {
@@ -372,12 +376,14 @@ export function normalizePlayers(raw: unknown): Adventurer[] {
       role: typeof p.role === "string" && p.role.trim() ? p.role.trim().slice(0, 60) : (fallback?.role ?? "Aventurero"),
       emoji: typeof p.emoji === "string" && p.emoji.trim() ? p.emoji.trim().slice(0, 8) : (fallback?.emoji ?? "🧭"),
       color: typeof p.color === "string" && /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : (fallback?.color ?? PLAYER_COLORS[players.length % PLAYER_COLORS.length]),
+      avatar: isAvatarId(p.avatar) ? p.avatar : (fallback?.avatar ?? defaultAvatarFor(
+        typeof p.role === "string" ? p.role : "", typeof p.emoji === "string" ? p.emoji : "")),
     });
   }
   return players.length ? players : defaultPlayers();
 }
 
-export interface PlayerInput { name: string; role?: string; emoji?: string; color?: string }
+export interface PlayerInput { name: string; role?: string; emoji?: string; color?: string; avatar?: AvatarId }
 
 export function addPlayer(state: BoardState, input: PlayerInput, now = Date.now()): BoardState {
   const name = input.name.trim().slice(0, 40);
@@ -390,6 +396,7 @@ export function addPlayer(state: BoardState, input: PlayerInput, now = Date.now(
     role: input.role?.trim().slice(0, 60) || "Aventurero",
     emoji: input.emoji?.trim().slice(0, 8) || "🧭",
     color: input.color && /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : PLAYER_COLORS[state.players.length % PLAYER_COLORS.length],
+    avatar: isAvatarId(input.avatar) ? input.avatar : defaultAvatarFor(input.role ?? "", input.emoji ?? ""),
   };
   return { ...state, players: [...state.players, player], activity: log(state, `🧭 ${player.emoji} ${player.name} se une a la party como ${player.role}`, now) };
 }
@@ -402,6 +409,7 @@ export function updatePlayer(state: BoardState, playerId: string, patch: Partial
     role: patch.role === undefined ? p.role : patch.role.trim().slice(0, 60) || p.role,
     emoji: patch.emoji?.trim().slice(0, 8) || p.emoji,
     color: patch.color && /^#[0-9a-fA-F]{6}$/.test(patch.color) ? patch.color : p.color,
+    avatar: isAvatarId(patch.avatar) ? patch.avatar : p.avatar,
   });
   const hero = players.find((p) => p.id === playerId)!;
   return { ...state, players, activity: log(state, `✏️ Ficha actualizada: ${hero.emoji} ${hero.name} (${hero.role})`, now) };

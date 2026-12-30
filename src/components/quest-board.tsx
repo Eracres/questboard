@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addComment, addPlayer, addQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
-  nextTutorialStep, parseBoard, partyXp, PLAYER_CLASSES, PLAYER_COLORS, PLAYER_EMOJIS, playerAchievements,
-  playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
+  nextTutorialStep, parseBoard, partyXp, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
+  PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
   TUTORIAL_STEPS, unlockedAchievements, updatePlayer, updateQuest,
-  type Adventurer, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
+  type Adventurer, type AvatarId, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
 } from "@/lib/board";
+import PixelAvatar from "@/components/pixel-avatar";
 
 const STORAGE_KEY = "questboard-state-v1";
 const TUTORIAL_KEY = "questboard-tutorial-seen-v1";
@@ -29,6 +30,7 @@ export default function QuestBoard() {
   const [playerRole, setPlayerRole] = useState<string>(PLAYER_CLASSES[0].label);
   const [playerEmoji, setPlayerEmoji] = useState<string>(PLAYER_CLASSES[0].emoji);
   const [playerColor, setPlayerColor] = useState<string>(PLAYER_COLORS[0]);
+  const [playerAvatar, setPlayerAvatar] = useState<AvatarId>("paladin");
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [tutorialStep, setTutorialStep] = useState(0);
   const [tag, setTag] = useState<QuestTag>("exploracion");
@@ -111,9 +113,10 @@ export default function QuestBoard() {
   const resetPlayerForm = () => {
     setEditingPlayer(null); setPlayerName("");
     setPlayerRole(PLAYER_CLASSES[0].label); setPlayerEmoji(PLAYER_CLASSES[0].emoji); setPlayerColor(PLAYER_COLORS[0]);
+    setPlayerAvatar("paladin");
   };
   const submitPlayer = () => {
-    const input = { name: playerName, role: playerRole, emoji: playerEmoji, color: playerColor };
+    const input = { name: playerName, role: playerRole, emoji: playerEmoji, color: playerColor, avatar: playerAvatar };
     if (editingPlayer) {
       setState((s) => updatePlayer(s, editingPlayer.id, input));
       setNotice(`🧭 Ficha de ${playerName.trim()} actualizada`);
@@ -125,7 +128,7 @@ export default function QuestBoard() {
   };
   const startEditPlayer = (player: Adventurer) => {
     setEditingPlayer(player); setPlayerName(player.name); setPlayerRole(player.role);
-    setPlayerEmoji(player.emoji); setPlayerColor(player.color);
+    setPlayerEmoji(player.emoji); setPlayerColor(player.color); setPlayerAvatar(player.avatar);
     document.getElementById("player-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
   const removePlayer = (player: Adventurer) => {
@@ -222,7 +225,9 @@ export default function QuestBoard() {
       <div className="mt-4 flex flex-wrap gap-3" aria-label="Ranking de la party">
         {stats.ranking.map((r, i) => (
           <div key={r.adventurer.id} className="rounded-2xl border border-amber-900/60 bg-stone-900 px-4 py-3">
-            <p className="font-bold">{["🥇", "🥈", "🥉", "🎖️"][i]} {r.adventurer.emoji} {r.adventurer.name} <span className="text-amber-400">Nv. {r.level}</span></p>
+            <p className="flex items-center gap-2 font-bold">{["🥇", "🥈", "🥉", "🎖️"][i]}
+              <PixelAvatar avatar={r.adventurer.avatar} color={r.adventurer.color} size={36} title={`Avatar de ${r.adventurer.name}`} />
+              {r.adventurer.name} <span className="text-amber-400">Nv. {r.level}</span></p>
             <p className="text-xs text-stone-400">{r.adventurer.role} · {r.xp} XP · {r.completed} completada(s)</p>
           </div>
         ))}
@@ -252,7 +257,10 @@ export default function QuestBoard() {
                 style={{ boxShadow: `inset 0 3px 0 ${player.color}` }}>
                 <button onClick={() => setSelectedPlayerId(player.id)} className="w-full text-left"
                   aria-label={`Ver perfil de ${player.name}`} aria-pressed={selected}>
-                  <p className="text-2xl">{player.emoji} <span className="text-base font-black">{player.name}</span></p>
+                  <p className="flex items-center gap-2">
+                    <PixelAvatar avatar={player.avatar} color={player.color} size={48} title={`Avatar de ${player.name}`} />
+                    <span className="text-base font-black">{player.name}</span>
+                  </p>
                   <p className="text-xs" style={{ color: player.color }}>{player.role}</p>
                   <p className="mt-1 text-xs text-stone-400">Nv. {ps?.level} · {ps?.xp} XP · {ps?.completed} completada(s) · {ps?.active} activa(s)</p>
                 </button>
@@ -276,7 +284,11 @@ export default function QuestBoard() {
             <select value={PLAYER_CLASSES.some((c) => c.label === playerRole) ? playerRole : ""}
               onChange={(e) => {
                 const cls = PLAYER_CLASSES.find((c) => c.label === e.target.value);
-                if (cls) { setPlayerRole(cls.label); setPlayerEmoji(cls.emoji); }
+                if (cls) {
+                  setPlayerRole(cls.label); setPlayerEmoji(cls.emoji);
+                  const suggested = PIXEL_AVATARS.find((a) => a.label === cls.label);
+                  if (suggested) setPlayerAvatar(suggested.id);
+                }
               }} className={inputCls}>
               <option value="" disabled>Elige clase…</option>
               {PLAYER_CLASSES.map((c) => <option key={c.id} value={c.label}>{c.emoji} {c.label}</option>)}
@@ -286,13 +298,19 @@ export default function QuestBoard() {
             <input value={playerRole} onChange={(e) => setPlayerRole(e.target.value)} maxLength={60}
               placeholder="Ej.: Paladín del código" className={inputCls} />
           </label>
-          <label className="text-sm">Avatar
-            <select value={playerEmoji} onChange={(e) => setPlayerEmoji(e.target.value)} className={inputCls}>
-              {PLAYER_EMOJIS.map((emoji) => <option key={emoji} value={emoji}>{emoji}</option>)}
-              {!PLAYER_EMOJIS.includes(playerEmoji as typeof PLAYER_EMOJIS[number]) &&
-                <option value={playerEmoji}>{playerEmoji}</option>}
-            </select>
-          </label>
+          <div className="text-sm md:col-span-3 lg:col-span-5">
+            <span id="avatar-picker-label">Avatar 8 bits 🐉</span>
+            <div role="radiogroup" aria-labelledby="avatar-picker-label" className="mt-2 flex flex-wrap gap-2">
+              {PIXEL_AVATARS.map((a) => (
+                <button key={a.id} type="button" role="radio" aria-checked={playerAvatar === a.id}
+                  aria-label={`Avatar ${a.label}`} title={a.label} onClick={() => setPlayerAvatar(a.id)}
+                  className={`rounded-xl border p-1 ${playerAvatar === a.id ? "border-amber-400 bg-amber-950" : "border-stone-700 hover:bg-stone-800"}`}>
+                  <PixelAvatar avatar={a.id} color={playerColor} size={44} />
+                  <span className="block text-center text-[10px] leading-tight">{a.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex items-end gap-2">
             <label className="text-sm">Color
               <input type="color" value={playerColor} onChange={(e) => setPlayerColor(e.target.value)}
@@ -309,7 +327,8 @@ export default function QuestBoard() {
       {selectedStats && (
         <div id="hitos" className="mt-4 rounded-3xl border border-stone-800 bg-stone-900/50 p-4" aria-label={`Perfil e hitos de ${selectedStats.player.name}`}>
           <div className="flex flex-wrap items-center gap-3">
-            <p className="text-3xl">{selectedStats.player.emoji}</p>
+            <PixelAvatar avatar={selectedStats.player.avatar} color={selectedStats.player.color} size={64}
+              title={`Avatar de ${selectedStats.player.name}`} />
             <div>
               <h3 className="font-black">{selectedStats.player.name} <span className="text-amber-400">Nv. {selectedStats.level}</span></h3>
               <p className="text-xs" style={{ color: selectedStats.player.color }}>{selectedStats.player.role}</p>
@@ -469,7 +488,10 @@ export default function QuestBoard() {
                       </p>
                       <p className="mt-2 text-xs text-stone-400">
                         {DIFF_LABEL[q.difficulty]} · ⭐ {q.xp} XP ·{" "}
-                        <span style={{ color: hero?.color }}>{hero?.emoji} {hero?.name}</span> Nv. {levelFromXp(partyXp(state, q.assignee))}
+                        <span className="inline-flex items-center gap-1 align-middle" style={{ color: hero?.color }}>
+                          {hero && <PixelAvatar avatar={hero.avatar} color={hero.color} size={24} title={`Avatar de ${hero.name}`} />}
+                          {hero?.name}
+                        </span> Nv. {levelFromXp(partyXp(state, q.assignee))}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-1 text-xs">
                         <button aria-label={`Mover «${q.title}» a la columna anterior`} onClick={() => moveBy(q, -1)} className={chipBtn}>←</button>
@@ -481,9 +503,15 @@ export default function QuestBoard() {
                       {open && (
                         <div className="mt-3 border-t border-stone-800 pt-2">
                           {q.comments.length === 0 && <p className="text-xs text-stone-500">Sin comentarios todavía. ¡Que hable el bardo!</p>}
-                          {q.comments.map((c) => (
-                            <p key={c.id} className="py-1 text-sm"><strong>{c.author}:</strong> {c.text}</p>
-                          ))}
+                          {q.comments.map((c) => {
+                            const author = state.players.find((pl) => pl.name === c.author);
+                            return (
+                              <p key={c.id} className="flex items-center gap-2 py-1 text-sm">
+                                {author && <PixelAvatar avatar={author.avatar} color={author.color} size={28} title={`Avatar de ${author.name}`} />}
+                                <span><strong>{c.author}:</strong> {c.text}</span>
+                              </p>
+                            );
+                          })}
                           <form className="mt-2 flex gap-2" onSubmit={(e) => {
                             e.preventDefault();
                             setState((s) => addComment(s, q.id, selectedStats?.player.name ?? s.players[0].name, comment));
