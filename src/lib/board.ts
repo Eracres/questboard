@@ -92,28 +92,72 @@ export function dueStatus(quest: Quest, today = todayKey()): DueStatus {
 }
 export const isOverdue = (quest: Quest, today = todayKey()) => dueStatus(quest, today) === "vencida";
 
-export function seedBoard(now = Date.now()): BoardState {
+const CLEAN_QUESTS: [string,string,string,Difficulty,string,QuestTag,Priority,number|null][] = [
+  ["q1","Derrotar al dragón del despliegue","Que producción salga a la primera, sin humo.","epica","sergio","combate","urgente",3],
+  ["q2","Explorar la mazmorra del backlog","Ordenar las ideas viejas y rescatar las buenas.","media","luna","exploracion","normal",5],
+  ["q3","Poción de café para la party","Sin café no hay aventura que valga.","facil","bruno","suministros","normal",2],
+  ["q4","Mapa del tesoro: roadmap Q1","Dibujar el camino del próximo trimestre.","media","niko","exploracion","alta",4],
+  ["q5","Forjar la espada del diseño","Nueva identidad visual para el gremio.","media","luna","artesania","alta",6],
+  ["q6","Rescatar al cliente en apuros","Ticket urgente nivel jefe final.","epica","sergio","diplomacia","urgente",7],
+  ["q7","Hechizo de automatización","Que los informes se generen solos cada lunes.","epica","niko","magia","normal",8],
+  ["q8","Negociar con el gremio de diseño","Acordar la paleta antes del viernes.","facil","bruno","diplomacia","baja",9],
+];
+
+/** Misiones de ejemplo sin empezar: todas en Taberna, 0 XP, sin comentarios. */
+export function cleanQuests(players: Adventurer[], now = Date.now()): Quest[] {
   const today = todayKey(now);
-  const q = (id: string, title: string, description: string, column: ColumnId, difficulty: Difficulty,
-    assignee: string, tag: QuestTag, priority: Priority, dueInDays: number | null, doneDaysAgo?: number): Quest => ({
-    id, title, description, column, difficulty, xp: XP_BY_DIFFICULTY[difficulty], assignee, comments: [],
-    tag, priority, dueDate: dueInDays === null ? null : addDaysKey(today, dueInDays),
-    completedAt: column === "botin" ? now - (doneDaysAgo ?? 0) * 86_400_000 : null,
-  });
+  const byId = new Map(players.map((p) => [p.id, p.id]));
+  return CLEAN_QUESTS.map(([id,title,description,difficulty,preferred,tag,priority,dueInDays], i) => ({
+    id, title, description, column: "taberna" as ColumnId, difficulty,
+    xp: XP_BY_DIFFICULTY[difficulty],
+    assignee: byId.get(preferred) ?? players[i % players.length].id,
+    comments: [], tag, priority,
+    dueDate: dueInDays === null ? null : addDaysKey(today, dueInDays), completedAt: null,
+  }));
+}
+
+/** Estado inicial limpio: party con avatares, todo por hacer, 0 XP e hitos bloqueados. */
+export function seedBoard(now = Date.now()): BoardState {
+  const players = defaultPlayers();
   return {
-    quests: [
-      q("q1", "Derrotar al dragón del despliegue", "Que producción salga a la primera, sin humo.", "aventura", "epica", "sergio", "combate", "urgente", 1),
-      q("q2", "Explorar la mazmorra del backlog", "Ordenar las ideas viejas y rescatar las buenas.", "taberna", "media", "luna", "exploracion", "normal", 5),
-      q("q3", "Poción de café para la party", "Sin café no hay aventura que valga.", "botin", "facil", "bruno", "suministros", "normal", null, 1),
-      q("q4", "Mapa del tesoro: roadmap Q1", "Dibujar el camino del próximo trimestre.", "taberna", "media", "niko", "exploracion", "alta", 3),
-      q("q5", "Forjar la espada del diseño", "Nueva identidad visual para el gremio.", "aventura", "media", "luna", "artesania", "alta", 2),
-      q("q6", "Rescatar al cliente en apuros", "Ticket urgente nivel jefe final.", "botin", "epica", "sergio", "diplomacia", "urgente", null, 0),
-      q("q7", "Hechizo de automatización", "Que los informes se generen solos cada lunes.", "taberna", "epica", "niko", "magia", "normal", 7),
-      q("q8", "Negociar con el gremio de diseño", "Acordar la paleta antes del viernes.", "aventura", "facil", "bruno", "diplomacia", "baja", -1),
-    ],
-    activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones", at: now }],
-    players: defaultPlayers(),
+    quests: cleanQuests(players, now),
+    activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones: todo por hacer", at: now }],
+    players,
   };
+}
+
+/** Reinicia a cero conservando jugadores y avatares; progreso, crónica e hitos vuelven a 0. */
+export function resetBoard(state: BoardState, now = Date.now()): BoardState {
+  const players = state.players.length ? state.players.map((p) => ({ ...p })) : defaultPlayers();
+  return {
+    quests: cleanQuests(players, now),
+    activity: [{ id: `a${now}-reset`, text: "🔄 Tablero reiniciado: la aventura empieza de cero", at: now }],
+    players,
+  };
+}
+
+/** ¿Trae progreso ya empezado? (para avisar de la demo antigua sin borrar nada) */
+export function hasStartedProgress(state: BoardState): boolean {
+  return state.quests.some((q) => q.column !== "taberna" || q.completedAt !== null || q.comments.length > 0);
+}
+
+/** ¿Parece el progreso de ejemplo de la demo anterior (misiones q1-q8 ya empezadas)? */
+export function looksLikeLegacyDemo(state: BoardState): boolean {
+  const demoIds = new Set(CLEAN_QUESTS.map(([id]) => id));
+  return hasStartedProgress(state) && state.quests.length > 0 &&
+    state.quests.every((q) => demoIds.has(q.id));
+}
+
+export interface BoardStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+export const serializeBoard = (state: BoardState): string => JSON.stringify(state);
+export function saveBoard(storage: BoardStorage, key: string, state: BoardState): boolean {
+  try { storage.setItem(key, serializeBoard(state)); return true; } catch { return false; }
+}
+export function loadBoard(storage: BoardStorage, key: string): BoardState | null {
+  try { return parseBoard(storage.getItem(key)); } catch { return null; }
 }
 
 const log = (state: BoardState, text: string, now: number): ActivityItem[] =>

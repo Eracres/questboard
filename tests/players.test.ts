@@ -58,7 +58,7 @@ test("normalizePlayers descarta duplicados e inválidos", () => {
 });
 
 test("perfil de jugador: XP, nivel, progreso y clase favorita", () => {
-  const state = seedBoard(NOW);
+  const state = moveQuest(seedBoard(NOW), "q6", "botin", NOW);
   const sergio = playerStats(state, "sergio", NOW)!;
   assert.equal(sergio.completed, 1);
   assert.equal(sergio.xp, 300);
@@ -69,7 +69,7 @@ test("perfil de jugador: XP, nivel, progreso y clase favorita", () => {
 });
 
 test("catálogo de hitos por jugador con progreso", () => {
-  const state = seedBoard(NOW);
+  const state = moveQuest(seedBoard(NOW), "q6", "botin", NOW);
   const hitos = playerAchievements(state, "sergio", NOW);
   assert.equal(hitos.length, 12);
   const primer = hitos.find((h) => h.id === "primer-botin")!;
@@ -84,7 +84,7 @@ test("catálogo de hitos por jugador con progreso", () => {
 
 test("completar misión registra hito personal en la crónica", () => {
   let state = seedBoard(NOW);
-  // Luna no tiene botín aún: completar su misión desbloquea Primer botín
+  // Tablero a cero: completar la primera misión de Luna desbloquea Primer botín
   state = moveQuest(state, "q5", "botin", NOW + 10);
   assert.ok(state.activity.some((a) => a.text.includes("Luna") && a.text.includes("Primer botín")));
 });

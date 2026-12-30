@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addComment, addQuest, deleteQuest, levelFromXp, moveQuest, parseBoard, partyXp, seedBoard, updateQuest } from "../src/lib/board.ts";
 
-test("seed trae misiones en las tres columnas", () => {
+test("seed limpio: todo en taberna, nada empezado ni completado", () => {
   const s = seedBoard(1);
-  for (const col of ["taberna", "aventura", "botin"]) assert.ok(s.quests.some((q) => q.column === col));
+  assert.ok(s.quests.length > 0);
+  assert.ok(s.quests.every((q) => q.column === "taberna" && q.completedAt === null && q.comments.length === 0));
 });
 
 test("addQuest crea en taberna con XP según dificultad e ignora título vacío", () => {
@@ -19,7 +20,7 @@ test("moveQuest mueve, registra actividad y no duplica si ya está ahí", () => 
   const s0 = seedBoard(1);
   const s = moveQuest(s0, "q2", "botin", 5);
   assert.equal(s.quests.find((q) => q.id === "q2")?.column, "botin");
-  assert.match(s.activity[0].text, /XP de botín/);
+  assert.ok(s.activity.some((a) => /XP de botín/.test(a.text)));
   assert.equal(moveQuest(s, "q2", "botin", 6), s);
 });
 
@@ -38,7 +39,7 @@ test("addComment añade y descarta vacíos", () => {
 
 test("partyXp suma solo botín del aventurero y nivel crece con XP", () => {
   const s = seedBoard(1);
-  assert.equal(partyXp(s, "sergio"), 300);
+  assert.equal(partyXp(s, "sergio"), 0);
   assert.equal(levelFromXp(0), 1);
   assert.ok(levelFromXp(900) > levelFromXp(100));
 });

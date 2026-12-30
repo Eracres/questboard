@@ -36,7 +36,8 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
   ver cada parte del tablón), reabrible desde el botón 📖 Tutorial; se recuerda
   en `localStorage`.
 - **Comentarios** por misión y **crónica del gremio** (registro de actividad).
-- Persistencia en `localStorage` y **sincronización en tiempo real entre pestañas**
+- **Empieza de cero**: visitas nuevas con la party y sus avatares, todas las misiones de ejemplo en la Taberna, 0 XP e hitos bloqueados. El botón **🔄 Reiniciar tablero** (con confirmación) vuelve a cero conservando jugadores y avatares; si tu navegador trae el progreso de la demo anterior, la web te ofrece empezar de cero sin borrar nada por su cuenta.
+- **Guardado automático del progreso** en `localStorage` (con indicador «Progreso guardado») y **sincronización en tiempo real entre pestañas**
   (`BroadcastChannel` + evento `storage`): abre la demo en dos pestañas y mueve una misión.
 - SEO básico: metadatos, Open Graph, sitemap y robots.
 - Tests de la lógica del tablero con `node:test`.
