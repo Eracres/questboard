@@ -101,11 +101,11 @@ test("tutorial: pasos, navegación acotada y primera visita", () => {
   assert.equal(shouldShowTutorial("1"), false);
 });
 
-test("export v3 e import de v2/v3 conservan jugadores", () => {
+test("export v4 e import de v2/v3 conservan jugadores", () => {
   let state = seedBoard(NOW);
   state = addPlayer(state, { name: "Alex", role: "Bardo", emoji: "🎵", color: "#facc15" }, NOW + 1);
   const exported = exportBoard(state, NOW);
-  assert.equal(JSON.parse(exported).version, 3);
+  assert.equal(JSON.parse(exported).version, 4);
   const imported = importBoard(exported)!;
   assert.equal(imported.players.length, 5);
   assert.ok(imported.players.some((p) => p.name === "Alex"));

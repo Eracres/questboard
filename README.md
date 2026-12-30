@@ -21,11 +21,14 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
   **ranking de la party** con niveles.
 - **Logros/insignias** desbloqueables (primera sangre, matadragones, racha ardiente…),
   registrados en la crónica al desbloquearse.
-- **Exportar/importar el tablero en JSON** (v3, incluye jugadores; importa v2/v1 con migración) y **compartir un resumen** del gremio
+- **Exportar/importar el tablero en JSON** (v4, incluye jugadores y avatares; importa v3/v2/v1 con migración) y **compartir un resumen** del gremio
   (Web Share con copia al portapapeles como fallback).
 - **Party editable**: crear, editar y retirar jugadores con nombre, clase/título,
-  avatar emoji y color; al retirar un jugador sus misiones se reasignan y la party
-  nunca queda vacía. El estado antiguo sin jugadores migra a la party demo.
+  color y **avatar pixel art 8 bits** (14 personajes de fantasía en SVG propio,
+  sin imágenes externas, recoloreables con el color del jugador y visibles en
+  party, tarjetas, ranking, comentarios y ficha); al retirar un jugador sus
+  misiones se reasignan y la party nunca queda vacía. El estado antiguo sin
+  jugadores o sin avatar migra a la party demo con avatar según clase/emoji.
 - **Perfil por jugador**: XP, nivel y progreso al siguiente, completadas/activas,
   racha, clase favorita y **catálogo de 12 hitos personales** con progreso
   (desbloqueados y bloqueados), registrados en la crónica al conseguirse.
