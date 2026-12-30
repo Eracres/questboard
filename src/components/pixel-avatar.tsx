@@ -28,10 +28,10 @@ export default function PixelAvatar({
       width={size} height={size} viewBox="0 0 16 16" role="img"
       aria-label={title ?? `Avatar ${def.label}`}
       style={{ imageRendering: "pixelated", shapeRendering: "crispEdges", flex: "none" }}
-      className="rounded-lg bg-stone-900"
+      className="rounded-lg"
     >
       <title>{title ?? def.label}</title>
-      <rect x={0} y={0} width={16} height={16} fill="#292524" />
+      <rect x={0} y={0} width={16} height={16} fill="#d7e0ea" />
       {rects.map((r, i) => (
         <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.fill} />
       ))}
