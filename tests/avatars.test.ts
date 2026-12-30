@@ -7,13 +7,13 @@ import {
 
 const NOW = new Date("2026-12-30T12:00:00").getTime();
 
-test("catálogo de avatares 8 bits: 14 personajes 16x16", () => {
+test("catálogo de avatares 8 bits: 14 personajes 32x32", () => {
   assert.ok(PIXEL_AVATARS.length >= 12);
   const ids = new Set(PIXEL_AVATARS.map((a) => a.id));
   assert.equal(ids.size, PIXEL_AVATARS.length);
   for (const a of PIXEL_AVATARS) {
-    assert.equal(a.rows.length, 16, a.id);
-    assert.ok(a.rows.every((r) => r.length === 16), a.id);
+    assert.equal(a.rows.length, 32, a.id);
+    assert.ok(a.rows.every((r) => r.length === 32), a.id);
     assert.ok(a.rows.some((r) => r.includes("A")), `${a.id} recoloreable`);
   }
   for (const id of ["caballero", "maga", "arquera", "picaro", "clerigo", "barbaro", "dragon", "elfa", "enano", "nigromante", "barda", "paladin"]) {
