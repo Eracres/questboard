@@ -16,7 +16,7 @@ export interface Quest {
 export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string; avatar: AvatarId }
 export type Player = Adventurer;
 export interface ActivityItem { id: string; text: string; at: number }
-export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[] }
+export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[]; epoch?: number }
 
 export const COLUMNS: { id: ColumnId; title: string; emoji: string; hint: string }[] = [
   { id: "taberna", title: "Taberna", emoji: "🍺", hint: "Misiones esperando héroe" },
@@ -122,7 +122,7 @@ export function seedBoard(now = Date.now()): BoardState {
   return {
     quests: cleanQuests(players, now),
     activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones: todo por hacer", at: now }],
-    players,
+    players, epoch: 0,
   };
 }
 
@@ -133,6 +133,9 @@ export function resetBoard(state: BoardState, now = Date.now()): BoardState {
     quests: cleanQuests(players, now),
     activity: [{ id: `a${now}-reset`, text: "🔄 Tablero reiniciado: la aventura empieza de cero", at: now }],
     players,
+    // Época del reset: una pestaña antigua con el progreso anterior no puede
+    // re-guardarlo encima del tablero a cero (su estado trae época menor).
+    epoch: Math.max(now, (state.epoch ?? 0) + 1),
   };
 }
 
@@ -158,6 +161,18 @@ export function saveBoard(storage: BoardStorage, key: string, state: BoardState)
 }
 export function loadBoard(storage: BoardStorage, key: string): BoardState | null {
   try { return parseBoard(storage.getItem(key)); } catch { return null; }
+}
+
+/** Reinicia y guarda en el acto (sin esperar al efecto de guardado). */
+export function resetBoardAndSave(storage: BoardStorage, key: string, state: BoardState, now = Date.now()): BoardState {
+  const reset = resetBoard(state, now);
+  saveBoard(storage, key, reset);
+  return reset;
+}
+
+/** ¿Debe aplicarse un estado recibido de otra pestaña? No si es anterior al último reset. */
+export function shouldApplyRemoteState(current: BoardState, remote: BoardState): boolean {
+  return (remote.epoch ?? 0) >= (current.epoch ?? 0);
 }
 
 const log = (state: BoardState, text: string, now: number): ActivityItem[] =>
@@ -371,6 +386,7 @@ export function parseBoard(raw: string | null): BoardState | null {
     if (quests.some((q) => q === null)) return null;
     return {
       players,
+      epoch: typeof data.epoch === "number" && data.epoch > 0 ? data.epoch : 0,
       quests: quests as Quest[],
       activity: data.activity.filter((a) => a && typeof a.text === "string")
         .map((a, i) => ({ id: typeof a.id === "string" ? a.id : `a${i}`, text: a.text, at: typeof a.at === "number" ? a.at : 0 })),
@@ -507,7 +523,7 @@ export function playerStats(state: BoardState, playerId: string, now = Date.now(
     xpToNextLevel: Math.max(0, levelCeil - xp),
     levelProgress: Math.min(100, Math.round(((xp - levelFloor) / Math.max(1, levelCeil - levelFloor)) * 100)),
     assigned: mine.length,
-    active: mine.filter((q) => q.column !== "botin").length,
+    active: mine.filter((q) => q.column === "aventura").length,
     completed: done.length,
     epicCompleted: done.filter((q) => q.difficulty === "epica").length,
     urgentCompleted: done.filter((q) => q.priority === "urgente").length,
