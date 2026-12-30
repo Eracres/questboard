@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addComment, addPlayer, addQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
-  loadBoard, looksLikeLegacyDemo, nextTutorialStep, parseBoard, partyXp, resetBoard, saveBoard, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
+  loadBoard, looksLikeLegacyDemo, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
   TUTORIAL_STEPS, unlockedAchievements, updatePlayer, updateQuest,
   type Adventurer, type AvatarId, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
@@ -51,6 +51,9 @@ export default function QuestBoard() {
   const [fPriority, setFPriority] = useState<Priority | "">("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const confirmResetRef = useRef<HTMLDivElement | null>(null);
   const applyingRemote = useRef(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const today = todayKey();
@@ -64,7 +67,11 @@ export default function QuestBoard() {
     channelRef.current = channel;
     const apply = (raw: string | null) => {
       const remote = parseBoard(raw);
-      if (remote) { applyingRemote.current = true; setState(remote); }
+      // Ignora estados anteriores al último reset: una pestaña antigua no
+      // puede resucitar el progreso que ya se reinició a cero.
+      if (remote && shouldApplyRemoteState(stateRef.current, remote)) {
+        applyingRemote.current = true; setState(remote); setLegacyDemo(looksLikeLegacyDemo(remote));
+      }
     };
     if (channel) channel.onmessage = (e) => apply(typeof e.data === "string" ? e.data : null);
     const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY) apply(e.newValue); };
@@ -171,8 +178,16 @@ export default function QuestBoard() {
     }
   };
 
+  useEffect(() => {
+    if (confirmReset) confirmResetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [confirmReset]);
+
   const doReset = () => {
-    setState((s) => resetBoard(s));
+    // Guardado y aviso a otras pestañas en el acto, sin esperar efectos.
+    const reset = resetBoardAndSave(localStorage, STORAGE_KEY, stateRef.current);
+    channelRef.current?.postMessage(JSON.stringify(reset));
+    applyingRemote.current = true; // ya está guardado; el efecto no debe re-guardar
+    setState(reset); setSavedAt(Date.now());
     setConfirmReset(false); setLegacyDemo(false); resetForm(); clearFilters();
     setNotice("🔄 Tablero reiniciado a cero: party y avatares conservados, progreso guardado automáticamente");
   };
@@ -214,15 +229,15 @@ export default function QuestBoard() {
       {legacyDemo && (
         <p className="mt-3 rounded-2xl border border-amber-900 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
           👋 Tu tablero trae el progreso de ejemplo de la demo anterior (misiones ya empezadas).
-          <button onClick={() => setConfirmReset(true)} className="ml-2 font-bold underline">Empezar de cero</button>
+          <button onClick={doReset} className="ml-2 font-bold underline">Empezar de cero</button>
           <button onClick={() => setLegacyDemo(false)} className="ml-2 underline">Seguir así</button>
         </p>
       )}
       {confirmReset && (
-        <div className="mt-3 rounded-2xl border border-red-900 bg-stone-900 px-4 py-3 text-sm" role="alertdialog" aria-label="Confirmar reinicio del tablero">
+        <div ref={confirmResetRef} className="mt-3 rounded-2xl border border-red-900 bg-stone-900 px-4 py-3 text-sm" role="alertdialog" aria-label="Confirmar reinicio del tablero">
           <p><strong>¿Reiniciar el tablero a cero?</strong> Las misiones volverán a la Taberna y XP, hitos y crónica quedarán a 0. Tu party y sus avatares se conservan.</p>
           <div className="mt-2 flex gap-2">
-            <button onClick={doReset} className="rounded-full bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-600">Sí, empezar de cero</button>
+            <button autoFocus onClick={doReset} className="rounded-full bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-600">Sí, empezar de cero</button>
             <button onClick={() => setConfirmReset(false)} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">Cancelar</button>
           </div>
         </div>
