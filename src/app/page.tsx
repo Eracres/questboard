@@ -21,7 +21,7 @@ export default function Home() {
           Clases de misión, prioridades, fechas límite, logros, estadísticas del gremio y sincronización en vivo entre pestañas, sin registro.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2 text-sm">
-          {["🍺 Taberna", "⚔️ En aventura", "🏆 Botín conseguido", "⭐ XP y niveles", "🎖️ Logros", "⏰ Fechas límite", "🔎 Filtros"].map((chip) => (
+          {["🍺 Taberna", "⚔️ En aventura", "🏆 Botín conseguido", "⭐ XP y niveles", "🎖️ Logros", "⏰ Fechas límite", "🔎 Filtros", "🧭 Party editable", "🏅 Hitos por jugador", "📖 Tutorial"].map((chip) => (
             <span key={chip} className="rounded-full border border-stone-700 bg-stone-900 px-3 py-1">{chip}</span>
           ))}
         </div>

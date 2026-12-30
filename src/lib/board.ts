@@ -9,9 +9,10 @@ export interface Quest {
   xp: number; difficulty: Difficulty; assignee: string; comments: QuestComment[];
   tag: QuestTag; priority: Priority; dueDate: string | null; completedAt: number | null;
 }
-export interface Adventurer { id: string; name: string; role: string; emoji: string }
+export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string }
+export type Player = Adventurer;
 export interface ActivityItem { id: string; text: string; at: number }
-export interface BoardState { quests: Quest[]; activity: ActivityItem[] }
+export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[] }
 
 export const COLUMNS: { id: ColumnId; title: string; emoji: string; hint: string }[] = [
   { id: "taberna", title: "Taberna", emoji: "🍺", hint: "Misiones esperando héroe" },
@@ -19,12 +20,23 @@ export const COLUMNS: { id: ColumnId; title: string; emoji: string; hint: string
   { id: "botin", title: "Botín conseguido", emoji: "🏆", hint: "Misiones completadas" },
 ];
 
+export const PLAYER_CLASSES = [
+  { id: "paladin", label: "Paladín", emoji: "🛡️" }, { id: "mago", label: "Mago", emoji: "🧙" },
+  { id: "picaro", label: "Pícaro", emoji: "🌙" }, { id: "barbaro", label: "Bárbaro", emoji: "🪓" },
+  { id: "arquero", label: "Arquero", emoji: "🏹" }, { id: "clerigo", label: "Clérigo", emoji: "✨" },
+  { id: "bardo", label: "Bardo", emoji: "🎵" }, { id: "druida", label: "Druida", emoji: "🌿" },
+  { id: "asesino", label: "Asesino", emoji: "🥷" }, { id: "ingeniero", label: "Ingeniero", emoji: "⚙️" },
+] as const;
+export const PLAYER_EMOJIS = ["🛡️","🧙","🌙","🪓","🏹","✨","🎵","🌿","🥷","⚙️","🐉","🦊","🐺","🦉","🔥","❄️"];
+export const PLAYER_COLORS = ["#f59e0b","#38bdf8","#a78bfa","#34d399","#fb7185","#facc15","#22d3ee","#f97316","#e879f9","#94a3b8"];
+
 export const PARTY: Adventurer[] = [
-  { id: "sergio", name: "Sergio", role: "Paladín del código", emoji: "🛡️" },
-  { id: "niko", name: "Niko", role: "Mago de la Mark 50", emoji: "🧙" },
-  { id: "luna", name: "Luna", role: "Pícara sigilosa", emoji: "🌙" },
-  { id: "bruno", name: "Bruno", role: "Bárbaro amable", emoji: "🪓" },
+  { id: "sergio", name: "Sergio", role: "Paladín del código", emoji: "🛡️", color: "#f59e0b" },
+  { id: "niko", name: "Niko", role: "Mago de la Mark 50", emoji: "🧙", color: "#38bdf8" },
+  { id: "luna", name: "Luna", role: "Pícara sigilosa", emoji: "🌙", color: "#a78bfa" },
+  { id: "bruno", name: "Bruno", role: "Bárbaro amable", emoji: "🪓", color: "#34d399" },
 ];
+export const defaultPlayers = (): Adventurer[] => PARTY.map((p) => ({ ...p }));
 
 export const XP_BY_DIFFICULTY: Record<Difficulty, number> = { facil: 50, media: 120, epica: 300 };
 
@@ -96,6 +108,7 @@ export function seedBoard(now = Date.now()): BoardState {
       q("q8", "Negociar con el gremio de diseño", "Acordar la paleta antes del viernes.", "aventura", "facil", "bruno", "diplomacia", "baja", -1),
     ],
     activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones", at: now }],
+    players: defaultPlayers(),
   };
 }
 
@@ -116,7 +129,7 @@ export function addQuest(state: BoardState, input: QuestInput, now = Date.now())
     comments: [], tag: input.tag ?? "exploracion", priority: input.priority ?? "normal",
     dueDate: input.dueDate || null, completedAt: null,
   };
-  return { quests: [quest, ...state.quests], activity: log(state, `📜 Nueva misión en la taberna: «${title}»`, now) };
+  return { ...state, quests: [quest, ...state.quests], activity: log(state, `📜 Nueva misión en la taberna: «${title}»`, now) };
 }
 
 export function moveQuest(state: BoardState, questId: string, to: ColumnId, now = Date.now()): BoardState {
@@ -124,7 +137,9 @@ export function moveQuest(state: BoardState, questId: string, to: ColumnId, now 
   if (!quest || quest.column === to) return state;
   const col = COLUMNS.find((c) => c.id === to)!;
   const before = new Set(unlockedAchievements(state).filter((a) => a.unlocked).map((a) => a.id));
+  const heroBefore = new Set(playerAchievements(state, quest.assignee).filter((a) => a.unlocked).map((a) => a.id));
   const next: BoardState = {
+    ...state,
     quests: state.quests.map((x) => (x.id === questId
       ? { ...x, column: to, completedAt: to === "botin" ? now : null } : x)),
     activity: state.activity,
@@ -138,6 +153,12 @@ export function moveQuest(state: BoardState, questId: string, to: ColumnId, now 
       activity = [{ id: `a${now}-logro-${a.id}`, text: `🎖️ Logro desbloqueado: ${a.emoji} ${a.name}`, at: now }, ...activity].slice(0, 40);
     }
   }
+  const hero = state.players.find((p) => p.id === quest.assignee);
+  for (const a of playerAchievements(next, quest.assignee)) {
+    if (a.unlocked && !heroBefore.has(a.id)) {
+      activity = [activity[0], { id: `a${now}-hito-${quest.assignee}-${a.id}`, text: `🏅 ${hero?.emoji ?? "🧭"} ${hero?.name ?? "Aventurero"} consigue el hito: ${a.emoji} ${a.name}`, at: now }, ...activity.slice(1)].slice(0, 40);
+    }
+  }
   return { ...next, activity };
 }
 
@@ -145,6 +166,7 @@ export function updateQuest(state: BoardState, questId: string,
   patch: Partial<Pick<Quest, "title" | "description" | "assignee" | "difficulty" | "tag" | "priority" | "dueDate">>,
   now = Date.now()): BoardState {
   return {
+    ...state,
     quests: state.quests.map((x) => {
       if (x.id !== questId) return x;
       const next = { ...x, ...patch, title: (patch.title ?? x.title).trim() || x.title, dueDate: patch.dueDate === undefined ? x.dueDate : patch.dueDate || null };
@@ -158,13 +180,14 @@ export function updateQuest(state: BoardState, questId: string,
 export function deleteQuest(state: BoardState, questId: string, now = Date.now()): BoardState {
   const quest = state.quests.find((x) => x.id === questId);
   if (!quest) return state;
-  return { quests: state.quests.filter((x) => x.id !== questId), activity: log(state, `🗑️ Misión retirada: «${quest.title}»`, now) };
+  return { ...state, quests: state.quests.filter((x) => x.id !== questId), activity: log(state, `🗑️ Misión retirada: «${quest.title}»`, now) };
 }
 
 export function addComment(state: BoardState, questId: string, author: string, text: string, now = Date.now()): BoardState {
   const clean = text.trim();
   if (!clean) return state;
   return {
+    ...state,
     quests: state.quests.map((x) => x.id === questId
       ? { ...x, comments: [...x.comments, { id: `c${now}`, author, text: clean, at: now }] } : x),
     activity: log(state, `💬 ${author} comentó en una misión`, now),
@@ -237,7 +260,7 @@ export function guildStats(state: BoardState, now = Date.now()): GuildStats {
     overdue: state.quests.filter((q) => isOverdue(q, today)).length,
     dueSoon: state.quests.filter((q) => ["hoy", "pronto"].includes(dueStatus(q, today) ?? "")).length,
     byColumn,
-    ranking: PARTY.map((adventurer) => {
+    ranking: state.players.map((adventurer) => {
       const xp = partyXp(state, adventurer.id);
       return { adventurer, xp, level: levelFromXp(xp), completed: completed.filter((q) => q.assignee === adventurer.id).length };
     }).sort((a, b) => b.xp - a.xp || b.completed - a.completed),
@@ -250,7 +273,7 @@ export interface Achievement { id: string; name: string; emoji: string; hint: st
 export function unlockedAchievements(state: BoardState, now = Date.now()): Achievement[] {
   const stats = guildStats(state, now);
   const epicDone = state.quests.some((q) => q.column === "botin" && q.difficulty === "epica");
-  const allPartyScored = stats.ranking.every((r) => r.completed > 0);
+  const allPartyScored = stats.ranking.length > 0 && stats.ranking.every((r) => r.completed > 0);
   const defs: [string, string, string, string, boolean][] = [
     ["primera-sangre", "Primera sangre", "🩸", "Completa tu primera misión", stats.completed >= 1],
     ["cazador", "Cazador de misiones", "🏹", "Completa 5 misiones", stats.completed >= 5],
@@ -267,10 +290,10 @@ export function unlockedAchievements(state: BoardState, now = Date.now()): Achie
 
 /* ---------- Exportar / importar / compartir ---------- */
 export function exportBoard(state: BoardState, now = Date.now()): string {
-  return JSON.stringify({ app: "questboard", version: 2, exportedAt: new Date(now).toISOString(), state }, null, 2);
+  return JSON.stringify({ app: "questboard", version: 3, exportedAt: new Date(now).toISOString(), state }, null, 2);
 }
 
-function normalizeQuest(raw: unknown): Quest | null {
+function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | null {
   if (!raw || typeof raw !== "object") return null;
   const q = raw as Partial<Quest>;
   if (typeof q.id !== "string" || typeof q.title !== "string" || !q.title.trim()) return null;
@@ -280,7 +303,7 @@ function normalizeQuest(raw: unknown): Quest | null {
     id: q.id, title: q.title, description: typeof q.description === "string" ? q.description : "",
     column: q.column as ColumnId, difficulty,
     xp: typeof q.xp === "number" && q.xp > 0 ? q.xp : XP_BY_DIFFICULTY[difficulty],
-    assignee: typeof q.assignee === "string" && PARTY.some((a) => a.id === q.assignee) ? q.assignee : PARTY[0].id,
+    assignee: typeof q.assignee === "string" && players.some((a) => a.id === q.assignee) ? q.assignee : players[0].id,
     comments: Array.isArray(q.comments) ? q.comments.filter((c) => c && typeof c.text === "string")
       .map((c, i) => ({ id: typeof c.id === "string" ? c.id : `c${i}`, author: String(c.author ?? "Aventurero"), text: c.text, at: typeof c.at === "number" ? c.at : 0 })) : [],
     tag: TAGS.some((t) => t.id === q.tag) ? (q.tag as QuestTag) : "exploracion",
@@ -293,11 +316,13 @@ function normalizeQuest(raw: unknown): Quest | null {
 export function parseBoard(raw: string | null): BoardState | null {
   if (!raw) return null;
   try {
-    const data = JSON.parse(raw) as BoardState;
+    const data = JSON.parse(raw) as Partial<BoardState>;
     if (!Array.isArray(data.quests) || !Array.isArray(data.activity)) return null;
-    const quests = data.quests.map(normalizeQuest);
+    const players = normalizePlayers(data.players);
+    const quests = data.quests.map((q) => normalizeQuest(q, players));
     if (quests.some((q) => q === null)) return null;
     return {
+      players,
       quests: quests as Quest[],
       activity: data.activity.filter((a) => a && typeof a.text === "string")
         .map((a, i) => ({ id: typeof a.id === "string" ? a.id : `a${i}`, text: a.text, at: typeof a.at === "number" ? a.at : 0 })),
@@ -327,3 +352,160 @@ export function boardSummary(state: BoardState, now = Date.now()): string {
   if (urgent.length) lines.push("🎯 Próximas gestas: " + urgent.map((q) => `«${q.title}»`).join(", "));
   return lines.join("\n");
 }
+
+
+/* ---------- Jugadores / party editable ---------- */
+export function normalizePlayers(raw: unknown): Adventurer[] {
+  if (!Array.isArray(raw)) return defaultPlayers();
+  const seen = new Set<string>();
+  const players: Adventurer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const p = item as Partial<Adventurer>;
+    if (typeof p.id !== "string" || !p.id.trim() || seen.has(p.id)) continue;
+    if (typeof p.name !== "string" || !p.name.trim()) continue;
+    seen.add(p.id);
+    const fallback = PARTY.find((x) => x.id === p.id);
+    players.push({
+      id: p.id,
+      name: p.name.trim().slice(0, 40),
+      role: typeof p.role === "string" && p.role.trim() ? p.role.trim().slice(0, 60) : (fallback?.role ?? "Aventurero"),
+      emoji: typeof p.emoji === "string" && p.emoji.trim() ? p.emoji.trim().slice(0, 8) : (fallback?.emoji ?? "🧭"),
+      color: typeof p.color === "string" && /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : (fallback?.color ?? PLAYER_COLORS[players.length % PLAYER_COLORS.length]),
+    });
+  }
+  return players.length ? players : defaultPlayers();
+}
+
+export interface PlayerInput { name: string; role?: string; emoji?: string; color?: string }
+
+export function addPlayer(state: BoardState, input: PlayerInput, now = Date.now()): BoardState {
+  const name = input.name.trim().slice(0, 40);
+  if (!name) return state;
+  let id = `p${now}`;
+  let n = 1;
+  while (state.players.some((p) => p.id === id)) id = `p${now}-${n++}`;
+  const player: Adventurer = {
+    id, name,
+    role: input.role?.trim().slice(0, 60) || "Aventurero",
+    emoji: input.emoji?.trim().slice(0, 8) || "🧭",
+    color: input.color && /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : PLAYER_COLORS[state.players.length % PLAYER_COLORS.length],
+  };
+  return { ...state, players: [...state.players, player], activity: log(state, `🧭 ${player.emoji} ${player.name} se une a la party como ${player.role}`, now) };
+}
+
+export function updatePlayer(state: BoardState, playerId: string, patch: Partial<PlayerInput>, now = Date.now()): BoardState {
+  if (!state.players.some((p) => p.id === playerId)) return state;
+  const players = state.players.map((p) => p.id !== playerId ? p : {
+    ...p,
+    name: patch.name?.trim().slice(0, 40) || p.name,
+    role: patch.role === undefined ? p.role : patch.role.trim().slice(0, 60) || p.role,
+    emoji: patch.emoji?.trim().slice(0, 8) || p.emoji,
+    color: patch.color && /^#[0-9a-fA-F]{6}$/.test(patch.color) ? patch.color : p.color,
+  });
+  const hero = players.find((p) => p.id === playerId)!;
+  return { ...state, players, activity: log(state, `✏️ Ficha actualizada: ${hero.emoji} ${hero.name} (${hero.role})`, now) };
+}
+
+/** Retira un jugador; sus misiones pasan al primer jugador restante. Nunca deja la party vacía. */
+export function deletePlayer(state: BoardState, playerId: string, now = Date.now()): BoardState {
+  const hero = state.players.find((p) => p.id === playerId);
+  if (!hero || state.players.length <= 1) return state;
+  const players = state.players.filter((p) => p.id !== playerId);
+  const heir = players[0];
+  const reassigned = state.quests.filter((q) => q.assignee === playerId).length;
+  return {
+    ...state,
+    players,
+    quests: state.quests.map((q) => q.assignee === playerId ? { ...q, assignee: heir.id } : q),
+    activity: log(state, `👋 ${hero.emoji} ${hero.name} deja la party${reassigned ? `; ${reassigned} misión(es) pasan a ${heir.emoji} ${heir.name}` : ""}`, now),
+  };
+}
+
+/* ---------- Perfil e hitos por jugador ---------- */
+export interface PlayerStats {
+  player: Adventurer; xp: number; level: number; xpToNextLevel: number; levelProgress: number;
+  assigned: number; active: number; completed: number; epicCompleted: number; urgentCompleted: number;
+  comments: number; streakDays: number; favoriteTag: QuestTag | null; completedLast7Days: number;
+}
+
+export function playerStreak(state: BoardState, playerId: string, now = Date.now()): number {
+  const days = new Set(state.quests.filter((q) => q.assignee === playerId && q.completedAt).map((q) => todayKey(q.completedAt!)));
+  let cursor = todayKey(now);
+  if (!days.has(cursor)) cursor = addDaysKey(cursor, -1);
+  let streak = 0;
+  while (days.has(cursor)) { streak += 1; cursor = addDaysKey(cursor, -1); }
+  return streak;
+}
+
+export function playerStats(state: BoardState, playerId: string, now = Date.now()): PlayerStats | null {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return null;
+  const mine = state.quests.filter((q) => q.assignee === playerId);
+  const done = mine.filter((q) => q.column === "botin");
+  const xp = done.reduce((sum, q) => sum + q.xp, 0);
+  const level = levelFromXp(xp);
+  const levelFloor = 100 * (level - 1) ** 2;
+  const levelCeil = 100 * level ** 2;
+  const tagCounts = new Map<QuestTag, number>();
+  for (const q of done) tagCounts.set(q.tag, (tagCounts.get(q.tag) ?? 0) + 1);
+  const favoriteTag = [...tagCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return {
+    player, xp, level,
+    xpToNextLevel: Math.max(0, levelCeil - xp),
+    levelProgress: Math.min(100, Math.round(((xp - levelFloor) / Math.max(1, levelCeil - levelFloor)) * 100)),
+    assigned: mine.length,
+    active: mine.filter((q) => q.column !== "botin").length,
+    completed: done.length,
+    epicCompleted: done.filter((q) => q.difficulty === "epica").length,
+    urgentCompleted: done.filter((q) => q.priority === "urgente").length,
+    comments: state.quests.reduce((sum, q) => sum + q.comments.filter((c) => c.author === player.name).length, 0),
+    streakDays: playerStreak(state, playerId, now),
+    favoriteTag,
+    completedLast7Days: done.filter((q) => q.completedAt && now - q.completedAt < 7 * 86_400_000).length,
+  };
+}
+
+export interface PlayerAchievement extends Achievement { progress: number; target: number; progressLabel: string }
+
+export function playerAchievements(state: BoardState, playerId: string, now = Date.now()): PlayerAchievement[] {
+  const stats = playerStats(state, playerId, now);
+  if (!stats) return [];
+  const distinctTags = new Set(state.quests.filter((q) => q.assignee === playerId && q.column === "botin").map((q) => q.tag)).size;
+  const defs: [string, string, string, string, number, number][] = [
+    ["primer-botin", "Primer botín", "🎒", "Completa tu primera misión", stats.completed, 1],
+    ["cazador-personal", "Cazador en solitario", "🏹", "Completa 5 misiones", stats.completed, 5],
+    ["leyenda-personal", "Leyenda viviente", "👑", "Completa 10 misiones", stats.completed, 10],
+    ["xp-500", "Bolsa llena", "💰", "Acumula 500 XP personales", stats.xp, 500],
+    ["xp-1500", "Tesoro personal", "🐉", "Acumula 1.500 XP personales", stats.xp, 1500],
+    ["epica-personal", "Matadragones", "🐲", "Completa una misión épica", stats.epicCompleted, 1],
+    ["urgente-personal", "Héroe de emergencia", "🚨", "Completa una misión urgente", stats.urgentCompleted, 1],
+    ["racha-personal", "Racha ardiente", "🔥", "Completa misiones 3 días seguidos", stats.streakDays, 3],
+    ["versatil", "Versátil", "🧭", "Completa misiones de 3 clases distintas", distinctTags, 3],
+    ["bardo-personal", "Voz del gremio", "🎵", "Escribe 5 comentarios", stats.comments, 5],
+    ["nivel-5", "Aventurero veterano", "⭐", "Alcanza el nivel 5", stats.level, 5],
+    ["semana-heroica", "Semana heroica", "📅", "Completa 3 misiones en 7 días", stats.completedLast7Days, 3],
+  ];
+  return defs.map(([id, name, emoji, hint, progress, target]) => ({
+    id, name, emoji, hint,
+    progress: Math.min(progress, target), target,
+    unlocked: progress >= target,
+    progressLabel: `${Math.min(progress, target)}/${target}`,
+  }));
+}
+
+/* ---------- Tutorial ---------- */
+export interface TutorialStep { id: string; emoji: string; title: string; body: string; anchor: string }
+export const TUTORIAL_STEPS: TutorialStep[] = [
+  { id: "bienvenida", emoji: "🏰", title: "Bienvenido al gremio", body: "QuestBoard convierte tus tareas en misiones. Todo se guarda en tu navegador y se sincroniza entre pestañas, sin registro.", anchor: "tablero" },
+  { id: "columnas", emoji: "🍺", title: "Tres columnas, una aventura", body: "Las misiones nacen en la Taberna, pasan a En aventura y terminan en Botín conseguido. Arrástralas o usa las flechas ← →.", anchor: "tablero" },
+  { id: "crear", emoji: "📜", title: "Publica una misión", body: "Usa el formulario para crear misiones con clase, dificultad, prioridad, fecha límite y jugador asignado. Al completarlas, el jugador gana XP.", anchor: "quest-form" },
+  { id: "jugadores", emoji: "🧭", title: "Tu party, tus reglas", body: "Añade, edita o retira jugadores con su clase, avatar y color. Pulsa una ficha para ver su perfil, estadísticas e hitos.", anchor: "party" },
+  { id: "hitos", emoji: "🏅", title: "Hitos y logros", body: "Cada jugador tiene su catálogo de hitos con progreso, y el gremio desbloquea logros compartidos. Completa misiones para coleccionarlos.", anchor: "hitos" },
+  { id: "filtros", emoji: "🔎", title: "Busca y filtra", body: "Filtra por jugador, clase, dificultad, prioridad o misiones vencidas. También puedes exportar, importar y compartir el resumen del gremio.", anchor: "filtros" },
+];
+export const clampTutorialStep = (step: number) => Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, Math.trunc(step) || 0));
+export const nextTutorialStep = (step: number) => clampTutorialStep(step + 1);
+export const prevTutorialStep = (step: number) => clampTutorialStep(step - 1);
+export const isLastTutorialStep = (step: number) => clampTutorialStep(step) === TUTORIAL_STEPS.length - 1;
+export const shouldShowTutorial = (seen: string | null) => seen !== "1";

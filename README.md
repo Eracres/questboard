@@ -21,9 +21,17 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
   **ranking de la party** con niveles.
 - **Logros/insignias** desbloqueables (primera sangre, matadragones, racha ardiente…),
   registrados en la crónica al desbloquearse.
-- **Exportar/importar el tablero en JSON** y **compartir un resumen** del gremio
+- **Exportar/importar el tablero en JSON** (v3, incluye jugadores; importa v2/v1 con migración) y **compartir un resumen** del gremio
   (Web Share con copia al portapapeles como fallback).
-- Equipo de aventureros demo con **XP y niveles** según misiones completadas.
+- **Party editable**: crear, editar y retirar jugadores con nombre, clase/título,
+  avatar emoji y color; al retirar un jugador sus misiones se reasignan y la party
+  nunca queda vacía. El estado antiguo sin jugadores migra a la party demo.
+- **Perfil por jugador**: XP, nivel y progreso al siguiente, completadas/activas,
+  racha, clase favorita y **catálogo de 12 hitos personales** con progreso
+  (desbloqueados y bloqueados), registrados en la crónica al conseguirse.
+- **Tutorial de primera visita**: guía paso a paso (saltar, anterior/siguiente,
+  ver cada parte del tablón), reabrible desde el botón 📖 Tutorial; se recuerda
+  en `localStorage`.
 - **Comentarios** por misión y **crónica del gremio** (registro de actividad).
 - Persistencia en `localStorage` y **sincronización en tiempo real entre pestañas**
   (`BroadcastChannel` + evento `storage`): abre la demo en dos pestañas y mueve una misión.
