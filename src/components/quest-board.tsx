@@ -1,13 +1,16 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addComment, addQuest, boardSummary, COLUMNS, deleteQuest, dueStatus, exportBoard, filterQuests,
-  guildStats, importBoard, levelFromXp, moveQuest, parseBoard, PARTY, partyXp, PRIORITIES, seedBoard,
-  sortQuests, TAGS, todayKey, unlockedAchievements, updateQuest,
-  type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
+  addComment, addPlayer, addQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest,
+  dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
+  nextTutorialStep, parseBoard, partyXp, PLAYER_CLASSES, PLAYER_COLORS, PLAYER_EMOJIS, playerAchievements,
+  playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
+  TUTORIAL_STEPS, unlockedAchievements, updatePlayer, updateQuest,
+  type Adventurer, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
 } from "@/lib/board";
 
 const STORAGE_KEY = "questboard-state-v1";
+const TUTORIAL_KEY = "questboard-tutorial-seen-v1";
 const CHANNEL = "questboard-sync";
 const DIFF_LABEL: Record<Difficulty, string> = { facil: "🟢 Fácil", media: "🟡 Media", epica: "🔴 Épica" };
 const inputCls = "mt-1 w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2";
@@ -19,7 +22,15 @@ export default function QuestBoard() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [difficulty, setDifficulty] = useState<Difficulty>("media");
-  const [assignee, setAssignee] = useState(PARTY[0].id);
+  const [assignee, setAssignee] = useState("sergio");
+  const [selectedPlayerId, setSelectedPlayerId] = useState("sergio");
+  const [editingPlayer, setEditingPlayer] = useState<Adventurer | null>(null);
+  const [playerName, setPlayerName] = useState("");
+  const [playerRole, setPlayerRole] = useState<string>(PLAYER_CLASSES[0].label);
+  const [playerEmoji, setPlayerEmoji] = useState<string>(PLAYER_CLASSES[0].emoji);
+  const [playerColor, setPlayerColor] = useState<string>(PLAYER_COLORS[0]);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
   const [tag, setTag] = useState<QuestTag>("exploracion");
   const [priority, setPriority] = useState<Priority>("normal");
   const [dueDate, setDueDate] = useState("");
@@ -42,6 +53,7 @@ export default function QuestBoard() {
   useEffect(() => {
     const saved = parseBoard(localStorage.getItem(STORAGE_KEY));
     if (saved) setState(saved);
+    if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
     setReady(true);
     const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL) : null;
     channelRef.current = channel;
@@ -63,7 +75,15 @@ export default function QuestBoard() {
     channelRef.current?.postMessage(raw);
   }, [state, ready]);
 
+  useEffect(() => {
+    if (!state.players.some((p) => p.id === assignee)) setAssignee(state.players[0].id);
+    if (!state.players.some((p) => p.id === selectedPlayerId)) setSelectedPlayerId(state.players[0].id);
+    if (fAssignee && !state.players.some((p) => p.id === fAssignee)) setFAssignee("");
+  }, [state.players, assignee, selectedPlayerId, fAssignee]);
+
   const stats = useMemo(() => guildStats(state), [state]);
+  const selectedStats = useMemo(() => playerStats(state, selectedPlayerId), [state, selectedPlayerId]);
+  const selectedAchievements = useMemo(() => playerAchievements(state, selectedPlayerId), [state, selectedPlayerId]);
   const achievements = useMemo(() => unlockedAchievements(state), [state]);
   const visible = useMemo(() => sortQuests(filterQuests(state.quests,
     { query, assignee: fAssignee, tag: fTag, difficulty: fDifficulty, priority: fPriority, onlyOverdue }, today)),
@@ -87,6 +107,39 @@ export default function QuestBoard() {
     if (next) setState((s) => moveQuest(s, q.id, next.id));
   };
   const clearFilters = () => { setQuery(""); setFAssignee(""); setFTag(""); setFDifficulty(""); setFPriority(""); setOnlyOverdue(false); };
+
+  const resetPlayerForm = () => {
+    setEditingPlayer(null); setPlayerName("");
+    setPlayerRole(PLAYER_CLASSES[0].label); setPlayerEmoji(PLAYER_CLASSES[0].emoji); setPlayerColor(PLAYER_COLORS[0]);
+  };
+  const submitPlayer = () => {
+    const input = { name: playerName, role: playerRole, emoji: playerEmoji, color: playerColor };
+    if (editingPlayer) {
+      setState((s) => updatePlayer(s, editingPlayer.id, input));
+      setNotice(`🧭 Ficha de ${playerName.trim()} actualizada`);
+    } else {
+      setState((s) => addPlayer(s, input));
+      setNotice(`🧭 ${playerEmoji} ${playerName.trim()} se ha unido a la party`);
+    }
+    resetPlayerForm();
+  };
+  const startEditPlayer = (player: Adventurer) => {
+    setEditingPlayer(player); setPlayerName(player.name); setPlayerRole(player.role);
+    setPlayerEmoji(player.emoji); setPlayerColor(player.color);
+    document.getElementById("player-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const removePlayer = (player: Adventurer) => {
+    if (state.players.length <= 1) { setNotice("⚠️ La party necesita al menos un jugador"); return; }
+    setState((s) => deletePlayer(s, player.id));
+    if (editingPlayer?.id === player.id) resetPlayerForm();
+    setNotice(`👋 ${player.name} ha dejado la party; sus misiones se han reasignado`);
+  };
+  const closeTutorial = () => {
+    setTutorialOpen(false);
+    try { localStorage.setItem(TUTORIAL_KEY, "1"); } catch { /* sin almacenamiento */ }
+  };
+  const openTutorial = () => { setTutorialStep(0); setTutorialOpen(true); };
+  const tutorial = TUTORIAL_STEPS[clampTutorialStep(tutorialStep)];
 
   const doExport = () => {
     const blob = new Blob([exportBoard(state)], { type: "application/json" });
@@ -138,6 +191,7 @@ export default function QuestBoard() {
           <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" aria-label="Importar tablero JSON"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
           <button onClick={() => void shareSummary()} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">📣 Compartir resumen</button>
+          <button onClick={openTutorial} className="rounded-full border border-amber-800 px-4 py-2 hover:bg-stone-800">📖 Tutorial</button>
           <button onClick={() => { setState(seedBoard()); resetForm(); }}
             className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">↺ Reiniciar demo</button>
         </div>
@@ -186,6 +240,126 @@ export default function QuestBoard() {
         </div>
       </div>
 
+
+      <div id="party" className="mt-6 rounded-3xl border border-stone-800 bg-stone-900/50 p-4" aria-label="Jugadores de la party">
+        <h3 className="font-black">🧭 La party <span className="text-sm font-normal text-stone-400">{state.players.length} jugador(es) · pulsa una ficha para ver su perfil e hitos</span></h3>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {state.players.map((player) => {
+            const ps = playerStats(state, player.id);
+            const selected = player.id === selectedPlayerId;
+            return (
+              <div key={player.id} className={`rounded-2xl border bg-stone-950 p-3 ${selected ? "border-amber-500" : "border-stone-800"}`}
+                style={{ boxShadow: `inset 0 3px 0 ${player.color}` }}>
+                <button onClick={() => setSelectedPlayerId(player.id)} className="w-full text-left"
+                  aria-label={`Ver perfil de ${player.name}`} aria-pressed={selected}>
+                  <p className="text-2xl">{player.emoji} <span className="text-base font-black">{player.name}</span></p>
+                  <p className="text-xs" style={{ color: player.color }}>{player.role}</p>
+                  <p className="mt-1 text-xs text-stone-400">Nv. {ps?.level} · {ps?.xp} XP · {ps?.completed} completada(s) · {ps?.active} activa(s)</p>
+                </button>
+                <div className="mt-2 flex gap-1 text-xs">
+                  <button onClick={() => startEditPlayer(player)} className={chipBtn}>✏️ Editar</button>
+                  <button onClick={() => removePlayer(player)} disabled={state.players.length <= 1}
+                    className={`${chipBtn} disabled:opacity-40`}>👋 Retirar</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <form id="player-form" className="mt-4 grid gap-3 rounded-2xl border border-stone-800 bg-stone-950/60 p-3 md:grid-cols-3 lg:grid-cols-5"
+          onSubmit={(e) => { e.preventDefault(); submitPlayer(); }}>
+          <label className="text-sm">Nombre del jugador
+            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} required maxLength={40}
+              placeholder="Ej.: Alex" className={inputCls} />
+          </label>
+          <label className="text-sm">Clase
+            <select value={PLAYER_CLASSES.some((c) => c.label === playerRole) ? playerRole : ""}
+              onChange={(e) => {
+                const cls = PLAYER_CLASSES.find((c) => c.label === e.target.value);
+                if (cls) { setPlayerRole(cls.label); setPlayerEmoji(cls.emoji); }
+              }} className={inputCls}>
+              <option value="" disabled>Elige clase…</option>
+              {PLAYER_CLASSES.map((c) => <option key={c.id} value={c.label}>{c.emoji} {c.label}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">Título / rol
+            <input value={playerRole} onChange={(e) => setPlayerRole(e.target.value)} maxLength={60}
+              placeholder="Ej.: Paladín del código" className={inputCls} />
+          </label>
+          <label className="text-sm">Avatar
+            <select value={playerEmoji} onChange={(e) => setPlayerEmoji(e.target.value)} className={inputCls}>
+              {PLAYER_EMOJIS.map((emoji) => <option key={emoji} value={emoji}>{emoji}</option>)}
+              {!PLAYER_EMOJIS.includes(playerEmoji as typeof PLAYER_EMOJIS[number]) &&
+                <option value={playerEmoji}>{playerEmoji}</option>}
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <label className="text-sm">Color
+              <input type="color" value={playerColor} onChange={(e) => setPlayerColor(e.target.value)}
+                className="mt-1 block h-10 w-14 cursor-pointer rounded-xl border border-stone-700 bg-stone-950" />
+            </label>
+            <button className="rounded-xl bg-amber-500 px-4 py-2 font-bold text-stone-950 hover:bg-amber-400">
+              {editingPlayer ? "Guardar" : "➕ Añadir"}
+            </button>
+            {editingPlayer && <button type="button" onClick={resetPlayerForm} className="rounded-xl border border-stone-700 px-3 py-2">Cancelar</button>}
+          </div>
+        </form>
+      </div>
+
+      {selectedStats && (
+        <div id="hitos" className="mt-4 rounded-3xl border border-stone-800 bg-stone-900/50 p-4" aria-label={`Perfil e hitos de ${selectedStats.player.name}`}>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-3xl">{selectedStats.player.emoji}</p>
+            <div>
+              <h3 className="font-black">{selectedStats.player.name} <span className="text-amber-400">Nv. {selectedStats.level}</span></h3>
+              <p className="text-xs" style={{ color: selectedStats.player.color }}>{selectedStats.player.role}</p>
+            </div>
+            <p className="ml-auto text-sm text-stone-300">
+              ⭐ {selectedStats.xp} XP · faltan {selectedStats.xpToNextLevel} XP para el nivel {selectedStats.level + 1}
+            </p>
+          </div>
+          <div className="mt-3 h-3 overflow-hidden rounded-full bg-stone-800" role="progressbar"
+            aria-valuenow={selectedStats.levelProgress} aria-valuemin={0} aria-valuemax={100}
+            aria-label={`Progreso de nivel de ${selectedStats.player.name}`}>
+            <div className="h-full rounded-full" style={{ width: `${selectedStats.levelProgress}%`, background: selectedStats.player.color }} />
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ["🏆 Completadas", `${selectedStats.completed} de ${selectedStats.assigned} asignada(s)`],
+              ["⚔️ Activas", `${selectedStats.active} misión(es) en marcha`],
+              ["🔥 Racha", `${selectedStats.streakDays} día(s) · ${selectedStats.completedLast7Days} en 7 días`],
+              ["🧭 Clase favorita", selectedStats.favoriteTag
+                ? `${TAGS.find((t) => t.id === selectedStats.favoriteTag)?.emoji} ${TAGS.find((t) => t.id === selectedStats.favoriteTag)?.label}`
+                : "Aún sin botín"],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl border border-stone-800 bg-stone-950/70 px-4 py-3">
+                <p className="text-xs uppercase tracking-wide text-stone-500">{label}</p>
+                <p className="mt-1 font-black">{value}</p>
+              </div>
+            ))}
+          </div>
+          <h4 className="mt-4 font-black">🏅 Catálogo de hitos de {selectedStats.player.name}
+            <span className="ml-2 text-sm font-normal text-stone-400">
+              {selectedAchievements.filter((a) => a.unlocked).length}/{selectedAchievements.length} desbloqueados
+            </span>
+          </h4>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {selectedAchievements.map((a) => (
+              <div key={a.id} className={`rounded-2xl border p-3 ${a.unlocked ? "border-amber-600 bg-amber-950/50" : "border-stone-800 bg-stone-950/60"}`}>
+                <p className="font-bold">{a.unlocked ? a.emoji : "🔒"} {a.name}
+                  <span className="float-right text-xs text-stone-400">{a.progressLabel}</span>
+                </p>
+                <p className="mt-1 text-xs text-stone-400">{a.hint}</p>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-stone-800" role="progressbar"
+                  aria-valuenow={a.progress} aria-valuemin={0} aria-valuemax={a.target} aria-label={`Progreso del hito ${a.name}`}>
+                  <div className="h-full rounded-full bg-amber-500" style={{ width: `${Math.round((a.progress / a.target) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <form id="quest-form" className="mt-6 grid gap-3 rounded-3xl border border-stone-800 bg-stone-900/70 p-4 md:grid-cols-3 lg:grid-cols-4"
         onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <label className="text-sm">Misión
@@ -201,7 +375,7 @@ export default function QuestBoard() {
         </label>
         <label className="text-sm">Aventurero
           <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={inputCls}>
-            {PARTY.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+            {state.players.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
           </select>
         </label>
         <label className="text-sm">Dificultad
@@ -225,14 +399,14 @@ export default function QuestBoard() {
         </div>
       </form>
 
-      <div className="mt-6 flex flex-wrap items-end gap-3 rounded-3xl border border-stone-800 bg-stone-900/50 p-4" aria-label="Filtros de misiones">
+      <div id="filtros" className="mt-6 flex flex-wrap items-end gap-3 rounded-3xl border border-stone-800 bg-stone-900/50 p-4" aria-label="Filtros de misiones">
         <label className="min-w-48 flex-1 text-sm">🔎 Buscar
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Título o descripción…" className={inputCls} />
         </label>
         <label className="text-sm">Aventurero
           <select value={fAssignee} onChange={(e) => setFAssignee(e.target.value)} className={inputCls}>
             <option value="">Toda la party</option>
-            {PARTY.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+            {state.players.map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
           </select>
         </label>
         <label className="text-sm">Clase
@@ -278,7 +452,7 @@ export default function QuestBoard() {
               <div className="space-y-3">
                 {colQuests.length === 0 && <p className="px-1 text-sm text-stone-500">Nada por aquí… de momento 🕸️</p>}
                 {colQuests.map((q) => {
-                  const hero = PARTY.find((a) => a.id === q.assignee);
+                  const hero = state.players.find((a) => a.id === q.assignee);
                   const questTag = TAGS.find((t) => t.id === q.tag);
                   const questPriority = PRIORITIES.find((p) => p.id === q.priority);
                   const open = openId === q.id;
@@ -294,7 +468,8 @@ export default function QuestBoard() {
                         {dueBadge(q)}
                       </p>
                       <p className="mt-2 text-xs text-stone-400">
-                        {DIFF_LABEL[q.difficulty]} · ⭐ {q.xp} XP · {hero?.emoji} {hero?.name} Nv. {levelFromXp(partyXp(state, q.assignee))}
+                        {DIFF_LABEL[q.difficulty]} · ⭐ {q.xp} XP ·{" "}
+                        <span style={{ color: hero?.color }}>{hero?.emoji} {hero?.name}</span> Nv. {levelFromXp(partyXp(state, q.assignee))}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-1 text-xs">
                         <button aria-label={`Mover «${q.title}» a la columna anterior`} onClick={() => moveBy(q, -1)} className={chipBtn}>←</button>
@@ -311,7 +486,7 @@ export default function QuestBoard() {
                           ))}
                           <form className="mt-2 flex gap-2" onSubmit={(e) => {
                             e.preventDefault();
-                            setState((s) => addComment(s, q.id, "Sergio", comment));
+                            setState((s) => addComment(s, q.id, selectedStats?.player.name ?? s.players[0].name, comment));
                             setComment("");
                           }}>
                             <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comentar…"
@@ -336,6 +511,55 @@ export default function QuestBoard() {
           {state.activity.slice(0, 8).map((a) => <li key={a.id}>{a.text}</li>)}
         </ul>
       </aside>
+
+      {tutorialOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center" role="presentation"
+          onClick={closeTutorial}>
+          <div role="dialog" aria-modal="true" aria-labelledby="tutorial-title"
+            className="w-full max-w-lg rounded-3xl border border-amber-900 bg-stone-950 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}>
+            <p className="text-xs uppercase tracking-wide text-stone-500">
+              📖 Tutorial · Paso {clampTutorialStep(tutorialStep) + 1} de {TUTORIAL_STEPS.length}
+            </p>
+            <h3 id="tutorial-title" className="mt-2 text-2xl font-black">{tutorial.emoji} {tutorial.title}</h3>
+            <p className="mt-3 text-stone-300">{tutorial.body}</p>
+            <div className="mt-4 flex justify-center gap-1" aria-hidden="true">
+              {TUTORIAL_STEPS.map((step, i) => (
+                <span key={step.id} className={`h-2 w-2 rounded-full ${i === clampTutorialStep(tutorialStep) ? "bg-amber-400" : "bg-stone-700"}`} />
+              ))}
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <button onClick={closeTutorial} className="rounded-full border border-stone-700 px-4 py-2 text-sm hover:bg-stone-800">
+                Saltar tutorial
+              </button>
+              <div className="ml-auto flex gap-2">
+                <button onClick={() => setTutorialStep((step) => prevTutorialStep(step))}
+                  disabled={clampTutorialStep(tutorialStep) === 0}
+                  className="rounded-full border border-stone-700 px-4 py-2 text-sm hover:bg-stone-800 disabled:opacity-40">
+                  ← Anterior
+                </button>
+                {isLastTutorialStep(tutorialStep) ? (
+                  <button onClick={closeTutorial} className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-stone-950 hover:bg-amber-400">
+                    🗡️ ¡A la aventura!
+                  </button>
+                ) : (
+                  <button onClick={() => setTutorialStep((step) => nextTutorialStep(step))}
+                    className="rounded-full bg-amber-500 px-4 py-2 text-sm font-bold text-stone-950 hover:bg-amber-400">
+                    Siguiente →
+                  </button>
+                )}
+              </div>
+            </div>
+            <button onClick={() => {
+              const anchor = tutorial.anchor;
+              closeTutorial();
+              document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }} className="mt-3 text-sm text-amber-400 underline">
+              Ver esta parte del tablón
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
