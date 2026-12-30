@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addComment, addPlayer, addQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
-  nextTutorialStep, parseBoard, partyXp, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
+  loadBoard, looksLikeLegacyDemo, nextTutorialStep, parseBoard, partyXp, resetBoard, saveBoard, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
   TUTORIAL_STEPS, unlockedAchievements, updatePlayer, updateQuest,
   type Adventurer, type AvatarId, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
@@ -41,6 +41,9 @@ export default function QuestBoard() {
   const [comment, setComment] = useState("");
   const [editing, setEditing] = useState<Quest | null>(null);
   const [notice, setNotice] = useState("");
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [legacyDemo, setLegacyDemo] = useState(false);
   const [query, setQuery] = useState("");
   const [fAssignee, setFAssignee] = useState("");
   const [fTag, setFTag] = useState<QuestTag | "">("");
@@ -53,8 +56,8 @@ export default function QuestBoard() {
   const today = todayKey();
 
   useEffect(() => {
-    const saved = parseBoard(localStorage.getItem(STORAGE_KEY));
-    if (saved) setState(saved);
+    const saved = loadBoard(localStorage, STORAGE_KEY);
+    if (saved) { setState(saved); setLegacyDemo(looksLikeLegacyDemo(saved)); }
     if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
     setReady(true);
     const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL) : null;
@@ -73,7 +76,7 @@ export default function QuestBoard() {
     if (!ready) return;
     if (applyingRemote.current) { applyingRemote.current = false; return; }
     const raw = JSON.stringify(state);
-    localStorage.setItem(STORAGE_KEY, raw);
+    if (saveBoard(localStorage, STORAGE_KEY, state)) setSavedAt(Date.now());
     channelRef.current?.postMessage(raw);
   }, [state, ready]);
 
@@ -168,6 +171,12 @@ export default function QuestBoard() {
     }
   };
 
+  const doReset = () => {
+    setState((s) => resetBoard(s));
+    setConfirmReset(false); setLegacyDemo(false); resetForm(); clearFilters();
+    setNotice("🔄 Tablero reiniciado a cero: party y avatares conservados, progreso guardado automáticamente");
+  };
+
   const dueBadge = (q: Quest) => {
     const status = dueStatus(q, today);
     if (!q.dueDate) return null;
@@ -185,7 +194,7 @@ export default function QuestBoard() {
         <div>
           <h2 className="text-3xl font-black">🗡️ Tablón de misiones</h2>
           <p className="mt-1 text-sm text-stone-400">
-            Demo sin registro: se guarda en tu navegador y se sincroniza entre pestañas en tiempo real. Abre esta página en otra pestaña y mueve una misión 👀
+            Demo sin registro: tu progreso se guarda automáticamente en tu navegador y se sincroniza entre pestañas en tiempo real. Abre esta página en otra pestaña y mueve una misión 👀
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
@@ -195,10 +204,29 @@ export default function QuestBoard() {
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
           <button onClick={() => void shareSummary()} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">📣 Compartir resumen</button>
           <button onClick={openTutorial} className="rounded-full border border-amber-800 px-4 py-2 hover:bg-stone-800">📖 Tutorial</button>
-          <button onClick={() => { setState(seedBoard()); resetForm(); }}
-            className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">↺ Reiniciar demo</button>
+          <button onClick={() => setConfirmReset(true)}
+            className="rounded-full border border-red-900 px-4 py-2 hover:bg-stone-800">🔄 Reiniciar tablero</button>
         </div>
       </div>
+      <p role="status" className="mt-2 text-xs text-stone-500">
+        💾 {savedAt ? `Progreso guardado · ${new Date(savedAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "Guardado automático activado"}
+      </p>
+      {legacyDemo && (
+        <p className="mt-3 rounded-2xl border border-amber-900 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+          👋 Tu tablero trae el progreso de ejemplo de la demo anterior (misiones ya empezadas).
+          <button onClick={() => setConfirmReset(true)} className="ml-2 font-bold underline">Empezar de cero</button>
+          <button onClick={() => setLegacyDemo(false)} className="ml-2 underline">Seguir así</button>
+        </p>
+      )}
+      {confirmReset && (
+        <div className="mt-3 rounded-2xl border border-red-900 bg-stone-900 px-4 py-3 text-sm" role="alertdialog" aria-label="Confirmar reinicio del tablero">
+          <p><strong>¿Reiniciar el tablero a cero?</strong> Las misiones volverán a la Taberna y XP, hitos y crónica quedarán a 0. Tu party y sus avatares se conservan.</p>
+          <div className="mt-2 flex gap-2">
+            <button onClick={doReset} className="rounded-full bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-600">Sí, empezar de cero</button>
+            <button onClick={() => setConfirmReset(false)} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">Cancelar</button>
+          </div>
+        </div>
+      )}
       {notice && <p role="status" className="mt-3 rounded-2xl border border-amber-900/60 bg-stone-900 px-4 py-2 text-sm">{notice}</p>}
 
       {stats.overdue > 0 && (

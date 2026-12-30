@@ -9,19 +9,19 @@ import {
 const NOW = new Date("2026-12-29T12:00:00").getTime();
 const TODAY = todayKey(NOW);
 
-test("seed trae clases, prioridades y fechas; una vencida de ejemplo", () => {
+test("seed limpio trae clases, prioridades y fechas futuras, sin vencidas ni botín", () => {
   const s = seedBoard(NOW);
-  assert.ok(s.quests.every((q) => q.tag && q.priority));
-  assert.equal(s.quests.filter((q) => isOverdue(q, TODAY)).length, 1);
-  assert.ok(s.quests.some((q) => q.column === "botin" && q.completedAt));
+  assert.ok(s.quests.every((q) => q.tag && q.priority && q.column === "taberna" && !q.completedAt));
+  assert.equal(s.quests.filter((q) => isOverdue(q, TODAY)).length, 0);
 });
 
 test("dueStatus distingue vencida, hoy, pronto y botín", () => {
   const s = seedBoard(NOW);
   const by = (id: string) => s.quests.find((q) => q.id === id)!;
-  assert.equal(dueStatus(by("q8"), TODAY), "vencida");
-  assert.equal(dueStatus(by("q1"), TODAY), "pronto");
-  assert.equal(dueStatus(by("q6"), TODAY), null);
+  assert.equal(dueStatus(by("q8"), TODAY), "ok");
+  assert.equal(dueStatus(updateQuest(s, "q8", { dueDate: "2026-12-28" }, NOW).quests.find((q) => q.id === "q8")!, TODAY), "vencida");
+  assert.equal(dueStatus(by("q3"), TODAY), "pronto");
+  assert.equal(dueStatus(moveQuest(s, "q6", "botin", NOW).quests.find((q) => q.id === "q6")!, TODAY), null);
   const hoy = updateQuest(s, "q2", { dueDate: TODAY }, NOW);
   assert.equal(dueStatus(hoy.quests.find((q) => q.id === "q2")!, TODAY), "hoy");
 });
@@ -44,7 +44,7 @@ test("filterQuests busca y filtra por aventurero, clase, dificultad y vencidas",
   assert.ok(filterQuests(s.quests, { assignee: "luna" }, TODAY).every((q) => q.assignee === "luna"));
   assert.ok(filterQuests(s.quests, { tag: "exploracion" }, TODAY).every((q) => q.tag === "exploracion"));
   assert.ok(filterQuests(s.quests, { difficulty: "epica" }, TODAY).every((q) => q.difficulty === "epica"));
-  assert.deepEqual(filterQuests(s.quests, { onlyOverdue: true }, TODAY).map((q) => q.id), ["q8"]);
+  assert.deepEqual(filterQuests(s.quests, { onlyOverdue: true }, TODAY), []);
 });
 
 test("sortQuests pone urgentes y fechas cercanas primero", () => {
@@ -54,20 +54,20 @@ test("sortQuests pone urgentes y fechas cercanas primero", () => {
 
 test("guildStats: columnas, XP, ranking, vencidas y racha", () => {
   const stats = guildStats(seedBoard(NOW), NOW);
-  assert.equal(stats.byColumn.botin, 2);
-  assert.equal(stats.totalXp, 350);
-  assert.equal(stats.overdue, 1);
-  assert.equal(stats.ranking[0].adventurer.id, "sergio");
-  assert.equal(stats.streakDays, 2);
+  assert.equal(stats.byColumn.botin, 0);
+  assert.equal(stats.byColumn.taberna, stats.total);
+  assert.equal(stats.totalXp, 0);
+  assert.equal(stats.overdue, 0);
+  assert.equal(stats.streakDays, 0);
   assert.equal(completionStreak(seedBoard(NOW), NOW + 5 * 86_400_000), 0);
 });
 
 test("logros se desbloquean y moveQuest los registra en la crónica", () => {
   const s = seedBoard(NOW);
-  const unlocked = unlockedAchievements(s, NOW).filter((a) => a.unlocked).map((a) => a.id);
+  assert.deepEqual(unlockedAchievements(s, NOW).filter((a) => a.unlocked && a.id !== "sin-vencidas"), []);
+  const unlocked = unlockedAchievements(moveQuest(s, "q6", "botin", NOW), NOW).filter((a) => a.unlocked).map((a) => a.id);
   assert.ok(unlocked.includes("primera-sangre"));
   assert.ok(unlocked.includes("matadragones"));
-  assert.ok(!unlocked.includes("sin-vencidas"));
   const moved = moveQuest(s, "q1", "botin", NOW + 1000);
   assert.ok(moved.quests.find((q) => q.id === "q1")?.completedAt);
   assert.ok(moved.activity.some((a) => /Logro desbloqueado/.test(a.text)));
@@ -98,7 +98,7 @@ test("parseBoard migra estado antiguo v1 sin campos nuevos", () => {
 test("boardSummary resume el gremio para compartir", () => {
   const text = boardSummary(seedBoard(NOW), NOW);
   assert.match(text, /QuestBoard/);
-  assert.match(text, /XP total: 350/);
-  assert.match(text, /vencidas: 1/);
+  assert.match(text, /XP total: 0/);
+  assert.match(text, /Sin misiones vencidas/);
   assert.match(text, /Ranking/);
 });
