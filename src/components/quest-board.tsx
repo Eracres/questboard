@@ -9,10 +9,13 @@ import {
   type Adventurer, type AvatarId, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
 } from "@/lib/board";
 import PixelAvatar from "@/components/pixel-avatar";
+import { invitePath, normalizeInviteCode, parseSharedSession, type SharedSession } from "@/lib/shared";
 
 const STORAGE_KEY = "questboard-state-v1";
 const TUTORIAL_KEY = "questboard-tutorial-seen-v1";
 const CHANNEL = "questboard-sync";
+const SHARED_KEY = "questboard-shared-v1";
+const LOCAL_BACKUP_KEY = "questboard-local-backup-v1";
 const DIFF_LABEL: Record<Difficulty, string> = { facil: "🟢 Fácil", media: "🟡 Media", epica: "🔴 Épica" };
 const inputCls = "mt-1 w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2";
 const chipBtn = "rounded-full border border-stone-700 px-2 py-1 hover:bg-stone-800";
@@ -50,13 +53,154 @@ export default function QuestBoard() {
   const [fDifficulty, setFDifficulty] = useState<Difficulty | "">("");
   const [fPriority, setFPriority] = useState<Priority | "">("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
+  const [shared, setShared] = useState<SharedSession | null>(null);
+  const [sharedStatus, setSharedStatus] = useState("Tablero local en este navegador");
+  const [joinCode, setJoinCode] = useState("");
+  const [sharedBusy, setSharedBusy] = useState(false);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const confirmResetRef = useRef<HTMLDivElement | null>(null);
   const applyingRemote = useRef(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const sharedRef = useRef<SharedSession | null>(null);
+  const sharedDirty = useRef(false);
+  const sharedPushing = useRef(false);
+  const sharedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const today = todayKey();
+
+  const setSharedSession = (session: SharedSession | null) => {
+    sharedRef.current = session;
+    setShared(session);
+    try {
+      if (session) localStorage.setItem(SHARED_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SHARED_KEY);
+    } catch { /* sin almacenamiento */ }
+  };
+
+  const applySharedBoard = (board: BoardState, version: number, code: string, message?: string) => {
+    applyingRemote.current = true;
+    saveBoard(localStorage, STORAGE_KEY, board);
+    channelRef.current?.postMessage(JSON.stringify(board));
+    setState(board);
+    setLegacyDemo(looksLikeLegacyDemo(board));
+    setSavedAt(Date.now());
+    sharedDirty.current = false;
+    setSharedSession({ code, version });
+    setSharedStatus(`👥 Tablero compartido conectado · v${version} · se sincroniza solo`);
+    if (message) setNotice(message);
+  };
+
+  const sharedApi = async (path: string, init?: RequestInit) => {
+    const response = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+    const data = await response.json().catch(() => null) as
+      | { ok: boolean; code?: string; version?: number; state?: BoardState; error?: string }
+      | null;
+    return { status: response.status, data };
+  };
+
+  const pushShared = async (snapshot: BoardState) => {
+    const session = sharedRef.current;
+    if (!session || sharedPushing.current) return;
+    sharedPushing.current = true;
+    try {
+      const { status, data } = await sharedApi("/api/shared-boards", {
+        method: "PUT",
+        body: JSON.stringify({ code: session.code, baseVersion: session.version, state: snapshot }),
+      });
+      if (data?.ok && data.version) {
+        setSharedSession({ code: session.code, version: data.version });
+        setSharedStatus(`👥 Tablero compartido conectado · v${data.version} · guardado ${new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
+        if (JSON.stringify(stateRef.current) === JSON.stringify(snapshot)) sharedDirty.current = false;
+        else scheduleSharedPush(stateRef.current);
+      } else if (status === 409 && data?.state && data.version) {
+        // Otro móvil guardó antes: adoptamos su versión sin pisarla y
+        // guardamos copia local de lo nuestro por si acaso.
+        try { localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(snapshot)); } catch { /* sin almacenamiento */ }
+        applySharedBoard(data.state, data.version, session.code,
+          "⚠️ Otro dispositivo guardó cambios a la vez: se ha cargado la versión más reciente y tu copia quedó guardada como respaldo local");
+      } else {
+        setSharedStatus(`⚠️ Sin conexión con el tablero compartido${data?.error ? `: ${data.error}` : ""}. Tus cambios quedan en este navegador y se reintentará`);
+      }
+    } catch {
+      setSharedStatus("⚠️ Sin conexión con el tablero compartido. Tus cambios quedan en este navegador y se reintentará");
+    } finally {
+      sharedPushing.current = false;
+    }
+  };
+
+  const scheduleSharedPush = (snapshot: BoardState) => {
+    if (!sharedRef.current) return;
+    sharedDirty.current = true;
+    if (sharedTimer.current) clearTimeout(sharedTimer.current);
+    sharedTimer.current = setTimeout(() => { void pushShared(snapshot); }, 800);
+  };
+
+  const createShared = async () => {
+    setSharedBusy(true);
+    try {
+      const { data } = await sharedApi("/api/shared-boards", {
+        method: "POST",
+        body: JSON.stringify({ action: "create", state: stateRef.current }),
+      });
+      if (data?.ok && data.code && data.version && data.state) {
+        applySharedBoard(data.state, data.version, data.code,
+          `👥 ¡Tablero compartido creado! Tu código es ${data.code}. Comparte el enlace de invitación con tu party`);
+        window.history.replaceState(null, "", invitePath(data.code));
+      } else {
+        setNotice(`⚠️ ${data?.error ?? "No se pudo crear el tablero compartido"}`);
+      }
+    } catch { setNotice("⚠️ No se pudo contactar con el servidor del tablero compartido"); }
+    finally { setSharedBusy(false); }
+  };
+
+  const joinShared = async (rawCode: string, fromLink = false) => {
+    const code = normalizeInviteCode(rawCode);
+    if (!code) { setNotice("⚠️ Ese código no tiene el formato QB-XXXX-XXXX-XXXX"); return; }
+    setSharedBusy(true);
+    try {
+      const { data } = await sharedApi("/api/shared-boards", {
+        method: "POST",
+        body: JSON.stringify({ action: "join", code }),
+      });
+      if (data?.ok && data.version && data.state) {
+        try { localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(stateRef.current)); } catch { /* sin almacenamiento */ }
+        applySharedBoard(data.state, data.version, code,
+          fromLink ? "👥 Te has unido al tablero compartido del enlace: misma party y misiones en todos los móviles"
+            : "👥 ¡Dentro! Ya ves el mismo tablero que tu party en cualquier móvil");
+        window.history.replaceState(null, "", invitePath(code));
+        setJoinCode("");
+      } else {
+        setNotice(`⚠️ ${data?.error ?? "No se pudo entrar en ese tablero"}`);
+      }
+    } catch { setNotice("⚠️ No se pudo contactar con el servidor del tablero compartido"); }
+    finally { setSharedBusy(false); }
+  };
+
+  const leaveShared = () => {
+    if (sharedTimer.current) clearTimeout(sharedTimer.current);
+    sharedDirty.current = false;
+    setSharedSession(null);
+    setSharedStatus("Tablero local en este navegador");
+    window.history.replaceState(null, "", "/#tablero");
+    setNotice("👋 Has salido del tablero compartido. Te quedas con una copia local tal cual está ahora");
+  };
+
+  const copyInvite = async () => {
+    if (!sharedRef.current) return;
+    const url = `${window.location.origin}${invitePath(sharedRef.current.code)}`;
+    try {
+      if (navigator.share) { await navigator.share({ title: "QuestBoard compartido", text: `Únete a nuestro tablero: ${sharedRef.current.code}`, url }); return; }
+      throw new Error("no-share");
+    } catch {
+      try { await navigator.clipboard.writeText(url); setNotice("📋 Enlace de invitación copiado. ¡Pásaselo a tu party!"); }
+      catch { setNotice(`🔑 Tu código de invitación es ${sharedRef.current.code}`); }
+    }
+  };
+
 
   useEffect(() => {
     const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL) : null;
@@ -78,6 +222,26 @@ export default function QuestBoard() {
     }
     if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
     setReady(true);
+    // Tablero compartido: enlace de invitación (?board=QB-…) o sesión guardada.
+    const linkCode = normalizeInviteCode(new URLSearchParams(window.location.search).get("board"));
+    const savedSession = parseSharedSession(localStorage.getItem(SHARED_KEY));
+    if (linkCode && linkCode !== savedSession?.code) {
+      void joinShared(linkCode, true);
+    } else if (savedSession) {
+      setSharedSession(savedSession);
+      setSharedStatus(`👥 Tablero compartido · conectando…`);
+      void (async () => {
+        try {
+          const { data } = await sharedApi(`/api/shared-boards?code=${encodeURIComponent(savedSession.code)}`);
+          if (data?.ok && data.version && data.state) {
+            if (data.version !== savedSession.version) applySharedBoard(data.state, data.version, savedSession.code);
+            else setSharedStatus(`👥 Tablero compartido conectado · v${data.version} · se sincroniza solo`);
+          } else {
+            setSharedStatus(`⚠️ No se pudo conectar con el tablero compartido${data?.error ? `: ${data.error}` : ""}`);
+          }
+        } catch { setSharedStatus("⚠️ Sin conexión con el tablero compartido; sigues en local de momento"); }
+      })();
+    }
     const apply = (raw: string | null) => {
       const parsed = parseBoard(raw);
       if (!parsed) return;
@@ -106,7 +270,26 @@ export default function QuestBoard() {
     const raw = JSON.stringify(state);
     if (saveBoard(localStorage, STORAGE_KEY, state)) setSavedAt(Date.now());
     channelRef.current?.postMessage(raw);
+    scheduleSharedPush(state);
   }, [state, ready]);
+
+  useEffect(() => {
+    if (!shared) return;
+    const tick = async () => {
+      const session = sharedRef.current;
+      if (!session || sharedPushing.current) return;
+      if (sharedDirty.current) { void pushShared(stateRef.current); return; }
+      try {
+        const { data } = await sharedApi(`/api/shared-boards?code=${encodeURIComponent(session.code)}`);
+        if (data?.ok && data.version && data.state && data.version > session.version && !sharedDirty.current) {
+          applySharedBoard(data.state, data.version, session.code);
+        }
+      } catch { /* se reintenta en el siguiente ciclo */ }
+    };
+    const id = setInterval(() => { void tick(); }, 5000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared?.code]);
 
   useEffect(() => {
     if (!state.players.some((p) => p.id === assignee)) setAssignee(state.players[0].id);
@@ -240,7 +423,7 @@ export default function QuestBoard() {
         <div>
           <h2 className="text-3xl font-black">🗡️ Tablón de misiones</h2>
           <p className="mt-1 text-sm text-stone-400">
-            Demo sin registro: tu progreso se guarda automáticamente en tu navegador y se sincroniza entre pestañas en tiempo real. Abre esta página en otra pestaña y mueve una misión 👀
+            Sin registro: en local tu progreso se guarda en tu navegador; crea un tablero compartido y tu party verá las mismas misiones, XP e hitos en cualquier móvil 👥
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
@@ -257,6 +440,38 @@ export default function QuestBoard() {
       <p role="status" className="mt-2 text-xs text-stone-500">
         💾 {savedAt ? `Progreso guardado · ${new Date(savedAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "Guardado automático activado"}
       </p>
+
+      <div className="mt-4 rounded-3xl border border-emerald-800/70 bg-gradient-to-r from-stone-950 to-emerald-950/50 px-5 py-4" aria-label="Tablero compartido">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-black">👥 Tablero compartido</p>
+            <p role="status" className="mt-1 text-sm text-stone-300">{sharedStatus}</p>
+            {shared && <p className="mt-1 text-sm">🔑 Código de invitación: <strong className="tracking-wider">{shared.code}</strong> <span className="text-stone-400">(quien lo tenga puede entrar: compártelo solo con tu party)</span></p>}
+          </div>
+          {shared ? (
+            <div className="flex flex-wrap gap-2 text-sm">
+              <button onClick={() => void copyInvite()} className="rounded-full bg-emerald-500 px-4 py-2 font-bold text-stone-950 hover:bg-emerald-400">📣 Compartir invitación</button>
+              <button onClick={leaveShared} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">👋 Salir a local</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <button disabled={sharedBusy} onClick={() => void createShared()}
+                className="rounded-full bg-emerald-500 px-4 py-2 font-bold text-stone-950 hover:bg-emerald-400 disabled:opacity-50">
+                {sharedBusy ? "Creando…" : "👥 Crear tablero compartido"}
+              </button>
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void joinShared(joinCode); }}>
+                <label className="sr-only" htmlFor="join-code">Código de invitación</label>
+                <input id="join-code" value={joinCode} onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder="QB-XXXX-XXXX-XXXX" autoComplete="off" autoCapitalize="characters"
+                  className="w-48 rounded-full border border-stone-700 bg-stone-950 px-4 py-2 uppercase" />
+                <button disabled={sharedBusy || !joinCode.trim()} type="submit"
+                  className="rounded-full border border-emerald-800 px-4 py-2 hover:bg-stone-800 disabled:opacity-50">Unirme</button>
+              </form>
+            </div>
+          )}
+        </div>
+        {!shared && <p className="mt-2 text-xs text-stone-400">Al crear se sube tu tablero actual (party, Niko Stark y las 12 uvas incluidos). Al unirte con un código se descarga el tablero de tu party y tu copia local queda guardada como respaldo.</p>}
+      </div>
       {legacyDemo && (
         <p className="mt-3 rounded-2xl border border-amber-900 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
           👋 Tu tablero trae el progreso de ejemplo de la demo anterior (misiones ya empezadas).
