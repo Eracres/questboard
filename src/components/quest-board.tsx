@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addComment, addPlayer, addQuest, addSpecialQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasSpecialQuest, SPECIAL_QUEST_TEMPLATES,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
-  loadBoard, looksLikeLegacyDemo, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
+  loadBoardAndMigrate, looksLikeLegacyDemo, migrateBoardState, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
   TUTORIAL_STEPS, unlockedAchievements, updatePlayer, updateQuest,
   type Adventurer, type AvatarId, type BoardState, type Difficulty, type Priority, type Quest, type QuestTag,
@@ -59,18 +59,39 @@ export default function QuestBoard() {
   const today = todayKey();
 
   useEffect(() => {
-    const saved = loadBoard(localStorage, STORAGE_KEY);
-    if (saved) { setState(saved); setLegacyDemo(looksLikeLegacyDemo(saved)); }
-    if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
-    setReady(true);
     const channel = "BroadcastChannel" in window ? new BroadcastChannel(CHANNEL) : null;
     channelRef.current = channel;
+    // Migración automática: si el navegador (ordenador o móvil) trae el
+    // progreso de ejemplo exacto de la demo antigua, se reinicia a cero al
+    // cargar y se guarda en el acto, sin depender de pulsar ningún aviso.
+    const loaded = loadBoardAndMigrate(localStorage, STORAGE_KEY);
+    if (loaded) {
+      setState(loaded.state);
+      setLegacyDemo(looksLikeLegacyDemo(loaded.state));
+      if (loaded.changed) {
+        setSavedAt(Date.now());
+        channel?.postMessage(JSON.stringify(loaded.state));
+      }
+      if (loaded.migrated) {
+        setNotice("🔄 Hemos reiniciado automáticamente el progreso de ejemplo de la demo antigua: estadísticas, XP e hitos a cero. Tu party, avatares y la misión de las 12 uvas se conservan");
+      }
+    }
+    if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
+    setReady(true);
     const apply = (raw: string | null) => {
-      const remote = parseBoard(raw);
+      const parsed = parseBoard(raw);
+      if (!parsed) return;
+      const remote = migrateBoardState(parsed);
       // Ignora estados anteriores al último reset: una pestaña antigua no
       // puede resucitar el progreso que ya se reinició a cero.
-      if (remote && shouldApplyRemoteState(stateRef.current, remote)) {
-        applyingRemote.current = true; setState(remote); setLegacyDemo(looksLikeLegacyDemo(remote));
+      if (shouldApplyRemoteState(stateRef.current, remote.state)) {
+        applyingRemote.current = true;
+        setState(remote.state); setLegacyDemo(looksLikeLegacyDemo(remote.state));
+        if (remote.changed) {
+          saveBoard(localStorage, STORAGE_KEY, remote.state);
+          setSavedAt(Date.now());
+          if (remote.migrated) setNotice("🔄 Progreso de ejemplo de la demo antigua reiniciado automáticamente a cero");
+        }
       }
     };
     if (channel) channel.onmessage = (e) => apply(typeof e.data === "string" ? e.data : null);
@@ -164,7 +185,7 @@ export default function QuestBoard() {
   };
   const doImport = async (file: File) => {
     const imported = importBoard(await file.text());
-    if (imported) { setState(imported); setNotice("📥 Tablero importado correctamente"); }
+    if (imported) { setState(imported); setLegacyDemo(looksLikeLegacyDemo(imported)); setNotice("📥 Tablero importado correctamente"); }
     else setNotice("⚠️ Ese archivo no es un tablero de QuestBoard válido");
   };
   const shareSummary = async () => {

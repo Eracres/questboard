@@ -16,7 +16,10 @@ export interface Quest {
 export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string; avatar: AvatarId }
 export type Player = Adventurer;
 export interface ActivityItem { id: string; text: string; at: number }
-export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[]; epoch?: number }
+export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[]; epoch?: number; migrations?: string[] }
+
+/** Migración única: limpia automáticamente el progreso de ejemplo de la demo antigua. */
+export const LEGACY_DEMO_RESET_MIGRATION = "legacy-demo-reset-v1";
 
 export const COLUMNS: { id: ColumnId; title: string; emoji: string; hint: string }[] = [
   { id: "taberna", title: "Taberna", emoji: "🍺", hint: "Misiones esperando héroe" },
@@ -122,17 +125,34 @@ export function seedBoard(now = Date.now()): BoardState {
   return {
     quests: cleanQuests(players, now),
     activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones: todo por hacer", at: now }],
-    players, epoch: 0,
+    players, epoch: 0, migrations: [LEGACY_DEMO_RESET_MIGRATION],
   };
 }
 
-/** Reinicia a cero conservando jugadores y avatares; progreso, crónica e hitos vuelven a 0. */
+const SPECIAL_QUEST_IDS = new Set(["tpl-nochevieja-12-uvas-2026"]);
+
+/** Misiones especiales ya añadidas, devueltas a la Taberna sin progreso. */
+function preservedSpecialQuests(state: BoardState, players: Adventurer[]): Quest[] {
+  return state.quests
+    .filter((q) => SPECIAL_QUEST_IDS.has(q.id))
+    .map((q) => ({
+      ...q,
+      column: "taberna" as ColumnId,
+      assignee: players.some((p) => p.id === q.assignee) ? q.assignee : players[0].id,
+      comments: [],
+      completedAt: null,
+    }));
+}
+
+/** Reinicia a cero conservando jugadores, avatares y misiones especiales ya añadidas. */
 export function resetBoard(state: BoardState, now = Date.now()): BoardState {
   const players = state.players.length ? state.players.map((p) => ({ ...p })) : defaultPlayers();
+  const migrations = [...new Set([...(state.migrations ?? []), LEGACY_DEMO_RESET_MIGRATION])];
   return {
-    quests: cleanQuests(players, now),
+    quests: [...preservedSpecialQuests(state, players), ...cleanQuests(players, now)],
     activity: [{ id: `a${now}-reset`, text: "🔄 Tablero reiniciado: la aventura empieza de cero", at: now }],
     players,
+    migrations,
     // Época del reset: una pestaña antigua con el progreso anterior no puede
     // re-guardarlo encima del tablero a cero (su estado trae época menor).
     epoch: Math.max(now, (state.epoch ?? 0) + 1),
@@ -144,11 +164,76 @@ export function hasStartedProgress(state: BoardState): boolean {
   return state.quests.some((q) => q.column !== "taberna" || q.completedAt !== null || q.comments.length > 0);
 }
 
-/** ¿Parece el progreso de ejemplo de la demo anterior (misiones q1-q8 ya empezadas)? */
+/**
+ * ¿Parece progreso de ejemplo, aunque no sea exacto? Solo sirve para ofrecer
+ * el botón manual; nunca basta para borrar automáticamente.
+ */
 export function looksLikeLegacyDemo(state: BoardState): boolean {
-  const demoIds = new Set(CLEAN_QUESTS.map(([id]) => id));
+  const demoIds = new Set([...CLEAN_QUESTS.map(([id]) => id), ...SPECIAL_QUEST_IDS]);
   return hasStartedProgress(state) && state.quests.length > 0 &&
     state.quests.every((q) => demoIds.has(q.id));
+}
+
+/**
+ * Firma exacta del seed anterior al reset: las 8 misiones de ejemplo con sus
+ * columnas originales (q1/q5/q8 en aventura, q3/q6 en botín: 350 XP de
+ * gremio y, para Sergio, q6 completada = 300 XP e hitos 3/12), sin comentarios
+ * ni misiones propias. Se tolera la misión de las 12 uvas ya añadida y
+ * cualquier party/avatar personalizado, que se conservan.
+ */
+const LEGACY_DEMO_COLUMNS: Record<string, ColumnId> = {
+  q1: "aventura", q2: "taberna", q3: "botin", q4: "taberna",
+  q5: "aventura", q6: "botin", q7: "taberna", q8: "aventura",
+};
+
+export function isExactLegacyDemo(state: BoardState): boolean {
+  if ((state.epoch ?? 0) > 0) return false; // ya hubo un reset: lo que haya es progreso real
+  if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION)) return false;
+  const seedQuests = state.quests.filter((q) => !SPECIAL_QUEST_IDS.has(q.id));
+  const specialQuests = state.quests.filter((q) => SPECIAL_QUEST_IDS.has(q.id));
+  if (seedQuests.length !== CLEAN_QUESTS.length) return false;
+  if (specialQuests.length > 1) return false;
+  if (specialQuests.some((q) => q.title !== "Las 12 uvas sin atragantarse" || q.xp !== 120)) return false;
+  return CLEAN_QUESTS.every(([id, title, description, difficulty, assignee, tag, priority]) => {
+    const q = seedQuests.find((item) => item.id === id);
+    return Boolean(q) &&
+      q!.title === title && q!.description === description &&
+      q!.difficulty === difficulty && q!.xp === XP_BY_DIFFICULTY[difficulty] &&
+      q!.assignee === assignee && q!.tag === tag && q!.priority === priority &&
+      q!.column === LEGACY_DEMO_COLUMNS[id] && q!.comments.length === 0 &&
+      (LEGACY_DEMO_COLUMNS[id] === "botin" ? q!.completedAt !== null : q!.completedAt === null);
+  });
+}
+
+export interface BoardMigrationResult { state: BoardState; migrated: boolean; changed: boolean }
+
+/**
+ * Migración versionada al cargar/importar/recibir de otra pestaña:
+ * - estado demo exacto sin migrar -> reset automático a cero (conserva party,
+ *   avatares y las 12 uvas), sin exigir clic aunque el aviso se descartara;
+ * - cualquier otro estado -> solo se marca la migración como aplicada, para
+ *   no borrar nunca progreso real posterior que se parezca al ejemplo.
+ */
+export function migrateBoardState(state: BoardState, now = Date.now()): BoardMigrationResult {
+  if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION)) {
+    return { state, migrated: false, changed: false };
+  }
+  if (isExactLegacyDemo(state)) {
+    const reset = resetBoard(state, now);
+    return {
+      state: {
+        ...reset,
+        activity: [{ id: `a${now}-migracion-demo`, text: "🔄 Progreso de ejemplo de la demo antigua reiniciado automáticamente: todo a cero", at: now }],
+      },
+      migrated: true,
+      changed: true,
+    };
+  }
+  return {
+    state: { ...state, migrations: [...(state.migrations ?? []), LEGACY_DEMO_RESET_MIGRATION] },
+    migrated: false,
+    changed: true,
+  };
 }
 
 export interface BoardStorage {
@@ -161,6 +246,17 @@ export function saveBoard(storage: BoardStorage, key: string, state: BoardState)
 }
 export function loadBoard(storage: BoardStorage, key: string): BoardState | null {
   try { return parseBoard(storage.getItem(key)); } catch { return null; }
+}
+
+/** Carga y migra guardando en el acto si la migración cambió algo. */
+export function loadBoardAndMigrate(
+  storage: BoardStorage, key: string, now = Date.now(),
+): (BoardMigrationResult & { state: BoardState }) | null {
+  const loaded = loadBoard(storage, key);
+  if (!loaded) return null;
+  const result = migrateBoardState(loaded, now);
+  if (result.changed) saveBoard(storage, key, result.state);
+  return result;
 }
 
 /** Reinicia y guarda en el acto (sin esperar al efecto de guardado). */
@@ -407,7 +503,7 @@ export function unlockedAchievements(state: BoardState, now = Date.now()): Achie
 
 /* ---------- Exportar / importar / compartir ---------- */
 export function exportBoard(state: BoardState, now = Date.now()): string {
-  return JSON.stringify({ app: "questboard", version: 4, exportedAt: new Date(now).toISOString(), state }, null, 2);
+  return JSON.stringify({ app: "questboard", version: 5, exportedAt: new Date(now).toISOString(), state }, null, 2);
 }
 
 function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | null {
@@ -441,6 +537,9 @@ export function parseBoard(raw: string | null): BoardState | null {
     return {
       players,
       epoch: typeof data.epoch === "number" && data.epoch > 0 ? data.epoch : 0,
+      migrations: Array.isArray(data.migrations)
+        ? [...new Set(data.migrations.filter((m): m is string => typeof m === "string"))]
+        : [],
       quests: quests as Quest[],
       activity: data.activity.filter((a) => a && typeof a.text === "string")
         .map((a, i) => ({ id: typeof a.id === "string" ? a.id : `a${i}`, text: a.text, at: typeof a.at === "number" ? a.at : 0 })),
@@ -448,11 +547,14 @@ export function parseBoard(raw: string | null): BoardState | null {
   } catch { return null; }
 }
 
-export function importBoard(raw: string): BoardState | null {
+export function importBoard(raw: string, now = Date.now()): BoardState | null {
   try {
     const data = JSON.parse(raw) as { app?: string; state?: unknown };
     const inner = data && typeof data === "object" && "state" in data ? data.state : data;
-    return parseBoard(JSON.stringify(inner));
+    const parsed = parseBoard(JSON.stringify(inner));
+    // Un export antiguo con el progreso de ejemplo exacto entra ya a cero;
+    // cualquier progreso real importado se conserva y queda marcado.
+    return parsed ? migrateBoardState(parsed, now).state : null;
   } catch { return null; }
 }
 
