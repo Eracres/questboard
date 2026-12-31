@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addComment, addNikoStark, addPlayer, addQuest, addSpecialQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasNikoStark, hasSpecialQuest, questParticipants, SPECIAL_QUEST_TEMPLATES,
+  addComment, addNikoStark, addPlayer, addQuest, addSpecialQuest, addSweetChiliToUvas, findUvasQuest, hasSweetChili, sweetChiliInUvasTeam, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasNikoStark, hasSpecialQuest, questParticipants, SPECIAL_QUEST_TEMPLATES,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
   loadBoardAndMigrate, looksLikeLegacyDemo, migrateBoardState, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
@@ -484,7 +484,7 @@ export default function QuestBoard() {
 
       {(() => {
         const nikoReady = hasNikoStark(state);
-        const uvas = state.quests.find((q) => q.id === "tpl-nochevieja-12-uvas-2026");
+        const uvas = findUvasQuest(state);
         const teamReady = Boolean(uvas && questParticipants(uvas).length > 1);
         return (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cyan-800/70 bg-gradient-to-r from-stone-950 to-cyan-950/60 px-5 py-4" aria-label="Perfil de Niko Stark">
@@ -509,6 +509,36 @@ export default function QuestBoard() {
         );
       })()}
 
+
+      {(() => {
+        const sweetReady = sweetChiliInUvasTeam(state);
+        const sweetExists = hasSweetChili(state);
+        return (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-fuchsia-800/70 bg-gradient-to-r from-stone-950 to-fuchsia-950/60 px-5 py-4" aria-label="Sweet_chili en el equipo de las 12 uvas">
+            <div className="flex items-center gap-3">
+              <PixelAvatar avatar="asesino" color="#e879f9" size={56} title="Avatar pixel de Sweet_chili, Asesino" />
+              <div>
+                <p className="font-black">🥷 Sweet_chili</p>
+                <p className="mt-1 text-sm text-stone-300">{sweetReady
+                  ? "Ya está en el equipo de las 12 uvas: +120 XP para Sergio, Niko y Sweet_chili al completarla."
+                  : sweetExists
+                    ? "Está en la party: añádela al equipo de las 12 uvas para que también gane +120 XP esta noche."
+                    : "Aún no está en este tablero: crea su perfil Asesino y métela en el equipo de las 12 uvas (+120 XP para cada uno)."}</p>
+              </div>
+            </div>
+            <button disabled={sweetReady}
+              onClick={() => {
+                setState((current) => addSweetChiliToUvas(current));
+                clearFilters();
+                setNotice("🥷 ¡Sweet_chili en el equipo de las 12 uvas! +120 XP para cada uno y progreso guardado automáticamente");
+              }}
+              className="rounded-full bg-fuchsia-500 px-5 py-2.5 font-bold text-stone-950 hover:bg-fuchsia-400 disabled:cursor-default disabled:bg-stone-700 disabled:text-stone-300">
+              {sweetReady ? "✅ Sweet_chili en el equipo" : "🍇 Añadir a Sweet_chili al equipo"}
+            </button>
+          </div>
+        );
+      })()}
+
       <div className="mt-4 grid gap-3" aria-label="Misiones especiales">
         {SPECIAL_QUEST_TEMPLATES.map((template) => {
           const already = hasSpecialQuest(state, template.id);
@@ -516,7 +546,7 @@ export default function QuestBoard() {
             <div key={template.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-purple-800/70 bg-gradient-to-r from-purple-950/80 to-stone-900 px-5 py-4">
               <div>
                 <p className="font-black">{template.emoji} Misión de Nochevieja: {template.title} <span className="text-amber-300">+120 XP</span></p>
-                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, en la Taberna para Sergio{hasNikoStark(state) ? " y Niko Stark en equipo (+120 XP para cada uno)" : ""}. Tu progreso no se toca.</p>
+                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, en la Taberna para Sergio{hasNikoStark(state) ? " y Niko Stark" : ""}{sweetChiliInUvasTeam(state) ? " y Sweet_chili" : ""}{(hasNikoStark(state) || sweetChiliInUvasTeam(state)) ? " en equipo (+120 XP para cada uno)" : ""}. Tu progreso no se toca.</p>
               </div>
               <button
                 disabled={already}

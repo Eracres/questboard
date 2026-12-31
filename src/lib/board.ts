@@ -431,17 +431,18 @@ export function addSpecialQuest(state: BoardState, templateId: string, now = Dat
   const hero = state.players.find((p) => p.id === "sergio")
     ?? state.players.find((p) => normalizeTitle(p.name) === "sergio")
     ?? state.players[0];
-  const niko = state.players.find((p) => p.id !== hero.id && isNikoStarkPlayer(p));
+  const companions = state.players.filter((p) => p.id !== hero.id && (isNikoStarkPlayer(p) || isSweetChiliPlayer(p)));
   const quest: Quest = {
     id: templateQuestId(template.id), title: template.title, description: template.description,
     column: "taberna", difficulty: template.difficulty, xp: XP_BY_DIFFICULTY[template.difficulty],
-    assignee: hero.id, team: niko ? [niko.id] : [], comments: [], tag: template.tag, priority: template.priority,
+    assignee: hero.id, team: companions.map((p) => p.id), comments: [], tag: template.tag, priority: template.priority,
     dueDate: template.dueDate, completedAt: null,
   };
+  const teamNames = [hero, ...companions].map((p) => `${p.emoji} ${p.name}`).join(" + ");
   return {
     ...state,
     quests: [quest, ...state.quests],
-    activity: log(state, `${template.emoji} Misión especial en la taberna: «${template.title}» (+${quest.xp} XP${niko ? " para cada uno" : ""}) para ${hero.emoji} ${hero.name}${niko ? ` y 🤵 ${niko.name} en equipo` : ""}`, now),
+    activity: log(state, `${template.emoji} Misión especial en la taberna: «${template.title}» (+${quest.xp} XP${companions.length ? " para cada uno" : ""}) para ${teamNames}${companions.length ? " en equipo" : ""}`, now),
   };
 }
 
@@ -480,7 +481,7 @@ export function addNikoStark(state: BoardState, now = Date.now()): BoardState {
   next = {
     ...next,
     quests: next.quests.map((q) => isSpecialQuest(q)
-      ? { ...q, assignee: leadId, team: [...new Set([leadId, nikoId])].filter((id) => id !== leadId) }
+      ? { ...q, assignee: leadId, team: [...new Set([...questParticipants(q), leadId, nikoId])].filter((id) => id !== leadId && players.some((p) => p.id === id)) }
       : q),
   };
   const already = existing && isNikoStarkPlayer(existing);
@@ -489,6 +490,72 @@ export function addNikoStark(state: BoardState, now = Date.now()): BoardState {
     activity: log(next, already
       ? "🤵 Niko Stark ya estaba en la party: misión de las 12 uvas en equipo con Sergio"
       : "🤵 Niko Stark se une a la party con esmoquin y reactor ARC: misión de las 12 uvas en equipo con Sergio", now),
+  };
+}
+
+/* ---------- Perfil especial: Sweet_chili en las 12 uvas ---------- */
+export const SWEET_CHILI_PROFILE = {
+  name: "Sweet_chili",
+  role: "Asesino",
+  emoji: "🥷",
+  color: "#e879f9",
+  avatar: "asesino" as AvatarId,
+};
+const isSweetChiliName = (name: string) =>
+  ["sweet_chili", "sweet chili"].includes(normalizeTitle(name).replace(/_/g, " ").replace(/\s+/g, " ").trim())
+  || normalizeTitle(name) === "sweet_chili";
+export const isSweetChiliPlayer = (player: Adventurer): boolean => isSweetChiliName(player.name);
+export const hasSweetChili = (state: BoardState): boolean => state.players.some(isSweetChiliPlayer);
+
+/** La misión de las 12 uvas del tablero, por id de plantilla o por título. */
+export const findUvasQuest = (state: BoardState): Quest | undefined =>
+  state.quests.find((q) => isSpecialQuest(q));
+
+/** ¿Sweet_chili ya forma parte del equipo de las 12 uvas? */
+export function sweetChiliInUvasTeam(state: BoardState): boolean {
+  const sweet = state.players.find(isSweetChiliPlayer);
+  const uvas = findUvasQuest(state);
+  return Boolean(sweet && uvas && questParticipants(uvas).includes(sweet.id));
+}
+
+/**
+ * Añade a Sweet_chili al equipo de las 12 uvas, usable en el tablero ya
+ * guardado/compartido: si su perfil ya existe se conserva tal cual (id,
+ * avatar, XP e hitos); si aún no está en este tablero se crea como Asesino
+ * con su avatar. La misión queda en equipo con Sergio y Niko Stark si están,
+ * sin quitar a nadie, sin duplicados y sin tocar el progreso: al completarla
+ * cada participante gana sus 120 XP. Sincroniza como cualquier cambio de
+ * estado (localStorage + tablero compartido).
+ */
+export function addSweetChiliToUvas(state: BoardState, now = Date.now()): BoardState {
+  const existing = state.players.find(isSweetChiliPlayer);
+  let sweetId = existing?.id ?? "sweet-chili";
+  if (!existing && state.players.some((p) => p.id === sweetId)) sweetId = `sweet-chili-${now}`;
+  const players = existing ? state.players : [...state.players, { id: sweetId, ...SWEET_CHILI_PROFILE }];
+  let next: BoardState = { ...state, players };
+  if (!hasSpecialQuest(next, "nochevieja-12-uvas-2026")) {
+    next = addSpecialQuest(next, "nochevieja-12-uvas-2026", now);
+  }
+  const sergio = players.find((p) => p.id === "sergio") ?? players.find((p) => normalizeTitle(p.name) === "sergio");
+  const niko = players.find((p) => isNikoStarkPlayer(p));
+  const leadId = sergio?.id ?? findUvasQuest(next)?.assignee ?? players[0].id;
+  const wanted = [leadId, niko?.id, sweetId].filter((id): id is string => Boolean(id));
+  next = {
+    ...next,
+    quests: next.quests.map((q) => isSpecialQuest(q)
+      ? { ...q, assignee: leadId, team: [...new Set([...questParticipants(q), ...wanted])].filter((id) => id !== leadId && players.some((p) => p.id === id)) }
+      : q),
+  };
+  const alreadyInTeam = Boolean(existing && sweetChiliInUvasTeam(state));
+  const teamNames = questParticipants(findUvasQuest(next)!)
+    .map((id) => players.find((p) => p.id === id)?.name).filter(Boolean).join(" + ");
+  return {
+    ...next,
+    activity: log(next, alreadyInTeam
+      ? `🥷 Sweet_chili ya estaba en el equipo de las 12 uvas (${teamNames}): +120 XP para cada uno`
+      : existing
+        ? `🥷 Sweet_chili se une al equipo de las 12 uvas (${teamNames}): +120 XP para cada uno`
+        : `🥷 Sweet_chili entra en la party como Asesino y se une al equipo de las 12 uvas (${teamNames}): +120 XP para cada uno`, now),
   };
 }
 
