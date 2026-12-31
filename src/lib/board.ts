@@ -195,6 +195,60 @@ export function addQuest(state: BoardState, input: QuestInput, now = Date.now())
   return { ...state, quests: [quest, ...state.quests], activity: log(state, `📜 Nueva misión en la taberna: «${title}»`, now) };
 }
 
+/* ---------- Misiones especiales (plantillas de un clic) ---------- */
+export interface SpecialQuestTemplate {
+  id: string; emoji: string; title: string; description: string;
+  difficulty: Difficulty; tag: QuestTag; priority: Priority; dueDate: string;
+}
+
+/** Plantillas reutilizables: se añaden al tablero guardado sin tocar el progreso. */
+export const SPECIAL_QUEST_TEMPLATES: SpecialQuestTemplate[] = [
+  {
+    id: "nochevieja-12-uvas-2026",
+    emoji: "🍇",
+    title: "Las 12 uvas sin atragantarse",
+    description: "Misión de Nochevieja: comerse las 12 uvas al ritmo de las campanadas, sin atragantarse, antes de las 23:59 del 31 de diciembre. ¡Feliz año nuevo, héroe! 🎆",
+    difficulty: "media", // +120 XP
+    tag: "suministros",
+    priority: "alta",
+    dueDate: "2026-12-31",
+  },
+];
+
+const templateQuestId = (templateId: string) => `tpl-${templateId}`;
+const normalizeTitle = (title: string) => title.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** ¿Ya está esta misión especial en el tablero? (por id de plantilla o por título) */
+export function hasSpecialQuest(state: BoardState, templateId: string): boolean {
+  const template = SPECIAL_QUEST_TEMPLATES.find((t) => t.id === templateId);
+  if (!template) return false;
+  return state.quests.some((q) =>
+    q.id === templateQuestId(templateId) || normalizeTitle(q.title) === normalizeTitle(template.title));
+}
+
+/**
+ * Añade una misión especial a la Taberna, asignada a Sergio si está en la
+ * party (o al primer jugador). Sin duplicados y sin tocar el progreso.
+ */
+export function addSpecialQuest(state: BoardState, templateId: string, now = Date.now()): BoardState {
+  const template = SPECIAL_QUEST_TEMPLATES.find((t) => t.id === templateId);
+  if (!template || hasSpecialQuest(state, templateId)) return state;
+  const hero = state.players.find((p) => p.id === "sergio")
+    ?? state.players.find((p) => normalizeTitle(p.name) === "sergio")
+    ?? state.players[0];
+  const quest: Quest = {
+    id: templateQuestId(template.id), title: template.title, description: template.description,
+    column: "taberna", difficulty: template.difficulty, xp: XP_BY_DIFFICULTY[template.difficulty],
+    assignee: hero.id, comments: [], tag: template.tag, priority: template.priority,
+    dueDate: template.dueDate, completedAt: null,
+  };
+  return {
+    ...state,
+    quests: [quest, ...state.quests],
+    activity: log(state, `${template.emoji} Misión especial en la taberna: «${template.title}» (+${quest.xp} XP) para ${hero.emoji} ${hero.name}`, now),
+  };
+}
+
 export function moveQuest(state: BoardState, questId: string, to: ColumnId, now = Date.now()): BoardState {
   const quest = state.quests.find((x) => x.id === questId);
   if (!quest || quest.column === to) return state;

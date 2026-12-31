@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addComment, addPlayer, addQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest,
+  addComment, addPlayer, addQuest, addSpecialQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasSpecialQuest, SPECIAL_QUEST_TEMPLATES,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
   loadBoard, looksLikeLegacyDemo, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
@@ -243,6 +243,30 @@ export default function QuestBoard() {
         </div>
       )}
       {notice && <p role="status" className="mt-3 rounded-2xl border border-amber-900/60 bg-stone-900 px-4 py-2 text-sm">{notice}</p>}
+
+      <div className="mt-4 grid gap-3" aria-label="Misiones especiales">
+        {SPECIAL_QUEST_TEMPLATES.map((template) => {
+          const already = hasSpecialQuest(state, template.id);
+          return (
+            <div key={template.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-purple-800/70 bg-gradient-to-r from-purple-950/80 to-stone-900 px-5 py-4">
+              <div>
+                <p className="font-black">{template.emoji} Misión de Nochevieja: {template.title} <span className="text-amber-300">+120 XP</span></p>
+                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, y se asigna a Sergio en la Taberna. Tu progreso no se toca.</p>
+              </div>
+              <button
+                disabled={already}
+                onClick={() => {
+                  setState((s) => addSpecialQuest(s, template.id));
+                  clearFilters();
+                  setNotice(already ? "🍇 La misión de las 12 uvas ya está en tu tablero" : "🍇 ¡Misión de las 12 uvas añadida a la Taberna! Progreso guardado automáticamente");
+                }}
+                className="rounded-full bg-purple-600 px-5 py-2.5 font-bold text-white hover:bg-purple-500 disabled:cursor-default disabled:bg-stone-700 disabled:text-stone-300">
+                {already ? "✅ Ya está en tu tablero" : "🍇 Añadir misión de las 12 uvas"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
 
       {stats.overdue > 0 && (
         <p className="mt-4 rounded-2xl border border-red-900 bg-red-950/60 px-4 py-3 text-sm text-red-200">
