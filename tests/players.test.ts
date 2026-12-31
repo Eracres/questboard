@@ -105,7 +105,7 @@ test("export v6 e import de v2/v3 conservan jugadores", () => {
   let state = seedBoard(NOW);
   state = addPlayer(state, { name: "Alex", role: "Bardo", emoji: "🎵", color: "#facc15" }, NOW + 1);
   const exported = exportBoard(state, NOW);
-  assert.equal(JSON.parse(exported).version, 6);
+  assert.equal(JSON.parse(exported).version, 7);
   const imported = importBoard(exported)!;
   assert.equal(imported.players.length, 5);
   assert.ok(imported.players.some((p) => p.name === "Alex"));
