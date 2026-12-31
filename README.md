@@ -21,7 +21,7 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
   **ranking de la party** con niveles.
 - **Logros/insignias** desbloqueables (primera sangre, matadragones, racha ardiente…),
   registrados en la crónica al desbloquearse.
-- **Exportar/importar el tablero en JSON** (v4, incluye jugadores y avatares; importa v3/v2/v1 con migración) y **compartir un resumen** del gremio
+- **Exportar/importar el tablero en JSON** (v6, incluye jugadores y avatares; importa versiones anteriores con migración) y **compartir un resumen** del gremio
   (Web Share con copia al portapapeles como fallback).
 - **Party editable**: crear, editar y retirar jugadores con nombre, clase/título,
   color y **avatar pixel art 8 bits** (14 personajes de fantasía en SVG propio,
@@ -36,7 +36,7 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
   ver cada parte del tablón), reabrible desde el botón 📖 Tutorial; se recuerda
   en `localStorage`.
 - **Comentarios** por misión y **crónica del gremio** (registro de actividad).
-- **Empieza de cero**: visitas nuevas con la party y sus avatares, todas las misiones de ejemplo en la Taberna, 0 XP e hitos bloqueados. El botón **🔄 Reiniciar tablero** (con confirmación) vuelve a cero conservando jugadores y avatares; si tu navegador trae el progreso de ejemplo exacto de la demo anterior, una migración versionada lo reinicia automáticamente a cero al cargar (conservando party, avatares y misiones especiales ya añadidas) y no vuelve a tocar tu progreso real posterior; si el estado no es el ejemplo exacto, no se borra nada automáticamente y queda el botón manual.
+- **Empieza de cero**: visitas nuevas con la party y sus avatares, todas las misiones de ejemplo en la Taberna, 0 XP e hitos bloqueados. El botón **🔄 Reiniciar tablero** (arriba, junto a las estadísticas y junto al catálogo de hitos; con confirmación en el mismo sitio) vuelve a cero conservando jugadores, avatares y misiones propias en la Taberna. Si tu navegador trae el progreso de ejemplo de la demo anterior —aunque haya misiones especiales añadidas, comentarios, jugadores personalizados, misiones de ejemplo editadas/borradas o columnas parcialmente cambiadas—, una migración versionada (v2) lo reinicia automáticamente a cero al cargar; el progreso real posterior (misiones propias empezadas/completadas o botín conseguido tras el seed limpio) no se borra automáticamente. No hay base de datos: cada navegador/dispositivo guarda su tablero en su propio `localStorage`, así que el móvil y el ordenador pueden traer estados distintos.
 - **Misiones especiales de un clic**: plantillas destacadas (p. ej. 🍇 «Las 12 uvas sin atragantarse», +120 XP, vence el 31 dic 2026 a las 23:59) que se añaden a la Taberna asignadas a Sergio sin duplicarse y sin tocar el progreso guardado.
 - **Guardado automático del progreso** en `localStorage` (con indicador «Progreso guardado») y **sincronización en tiempo real entre pestañas**
   (`BroadcastChannel` + evento `storage`): abre la demo en dos pestañas y mueve una misión.

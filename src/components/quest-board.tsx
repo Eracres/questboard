@@ -42,7 +42,7 @@ export default function QuestBoard() {
   const [editing, setEditing] = useState<Quest | null>(null);
   const [notice, setNotice] = useState("");
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmResetAt, setConfirmResetAt] = useState<"top" | "stats" | "hitos" | null>(null);
   const [legacyDemo, setLegacyDemo] = useState(false);
   const [query, setQuery] = useState("");
   const [fAssignee, setFAssignee] = useState("");
@@ -73,7 +73,7 @@ export default function QuestBoard() {
         channel?.postMessage(JSON.stringify(loaded.state));
       }
       if (loaded.migrated) {
-        setNotice("🔄 Hemos reiniciado automáticamente el progreso de ejemplo de la demo antigua: estadísticas, XP e hitos a cero. Tu party, avatares y la misión de las 12 uvas se conservan");
+        setNotice("🔄 Hemos reiniciado automáticamente el progreso de ejemplo de la demo antigua: estadísticas, XP e hitos a cero. Tu party, avatares, la misión de las 12 uvas y tus misiones propias se conservan en la Taberna");
       }
     }
     if (shouldShowTutorial(localStorage.getItem(TUTORIAL_KEY))) setTutorialOpen(true);
@@ -200,8 +200,8 @@ export default function QuestBoard() {
   };
 
   useEffect(() => {
-    if (confirmReset) confirmResetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [confirmReset]);
+    if (confirmResetAt) confirmResetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [confirmResetAt]);
 
   const doReset = () => {
     // Guardado y aviso a otras pestañas en el acto, sin esperar efectos.
@@ -209,9 +209,19 @@ export default function QuestBoard() {
     channelRef.current?.postMessage(JSON.stringify(reset));
     applyingRemote.current = true; // ya está guardado; el efecto no debe re-guardar
     setState(reset); setSavedAt(Date.now());
-    setConfirmReset(false); setLegacyDemo(false); resetForm(); clearFilters();
-    setNotice("🔄 Tablero reiniciado a cero: party y avatares conservados, progreso guardado automáticamente");
+    setConfirmResetAt(null); setLegacyDemo(false); resetForm(); clearFilters();
+    setNotice("🔄 Tablero reiniciado a cero: party, avatares y misiones propias conservados en la Taberna; progreso guardado automáticamente");
   };
+
+  const resetConfirmation = (at: "top" | "stats" | "hitos") => confirmResetAt === at && (
+    <div ref={confirmResetRef} className="mt-3 rounded-2xl border border-red-900 bg-stone-900 px-4 py-3 text-sm" role="alertdialog" aria-label="Confirmar reinicio del tablero">
+      <p><strong>¿Reiniciar el tablero a cero?</strong> Todas las misiones volverán a la Taberna y XP, estadísticas, hitos y crónica quedarán a 0. Tu party, sus avatares y tus misiones propias se conservan.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button autoFocus onClick={doReset} className="rounded-full bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-600">Sí, empezar de cero</button>
+        <button onClick={() => setConfirmResetAt(null)} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">Cancelar</button>
+      </div>
+    </div>
+  );
 
   const dueBadge = (q: Quest) => {
     const status = dueStatus(q, today);
@@ -240,7 +250,7 @@ export default function QuestBoard() {
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void doImport(f); e.target.value = ""; }} />
           <button onClick={() => void shareSummary()} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">📣 Compartir resumen</button>
           <button onClick={openTutorial} className="rounded-full border border-amber-800 px-4 py-2 hover:bg-stone-800">📖 Tutorial</button>
-          <button onClick={() => setConfirmReset(true)}
+          <button onClick={() => setConfirmResetAt("top")}
             className="rounded-full border border-red-900 px-4 py-2 hover:bg-stone-800">🔄 Reiniciar tablero</button>
         </div>
       </div>
@@ -254,15 +264,7 @@ export default function QuestBoard() {
           <button onClick={() => setLegacyDemo(false)} className="ml-2 underline">Seguir así</button>
         </p>
       )}
-      {confirmReset && (
-        <div ref={confirmResetRef} className="mt-3 rounded-2xl border border-red-900 bg-stone-900 px-4 py-3 text-sm" role="alertdialog" aria-label="Confirmar reinicio del tablero">
-          <p><strong>¿Reiniciar el tablero a cero?</strong> Las misiones volverán a la Taberna y XP, hitos y crónica quedarán a 0. Tu party y sus avatares se conservan.</p>
-          <div className="mt-2 flex gap-2">
-            <button autoFocus onClick={doReset} className="rounded-full bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-600">Sí, empezar de cero</button>
-            <button onClick={() => setConfirmReset(false)} className="rounded-full border border-stone-700 px-4 py-2 hover:bg-stone-800">Cancelar</button>
-          </div>
-        </div>
-      )}
+      {resetConfirmation("top")}
       {notice && <p role="status" className="mt-3 rounded-2xl border border-amber-900/60 bg-stone-900 px-4 py-2 text-sm">{notice}</p>}
 
       <div className="mt-4 grid gap-3" aria-label="Misiones especiales">
@@ -296,7 +298,13 @@ export default function QuestBoard() {
         </p>
       )}
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Estadísticas del gremio">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-black">📊 Estadísticas del gremio</h3>
+        <button onClick={() => setConfirmResetAt("stats")}
+          className="rounded-full border border-red-900 px-4 py-2 text-sm hover:bg-stone-800">🔄 Reiniciar tablero</button>
+      </div>
+      {resetConfirmation("stats")}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Estadísticas del gremio">
         {[
           ["🏆 Completadas", `${stats.completed}/${stats.total} · ${stats.completionRate}%`],
           ["⭐ XP del gremio", `${stats.totalXp} XP`],
@@ -445,11 +453,16 @@ export default function QuestBoard() {
               </div>
             ))}
           </div>
-          <h4 className="mt-4 font-black">🏅 Catálogo de hitos de {selectedStats.player.name}
-            <span className="ml-2 text-sm font-normal text-stone-400">
-              {selectedAchievements.filter((a) => a.unlocked).length}/{selectedAchievements.length} desbloqueados
-            </span>
-          </h4>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-black">🏅 Catálogo de hitos de {selectedStats.player.name}
+              <span className="ml-2 text-sm font-normal text-stone-400">
+                {selectedAchievements.filter((a) => a.unlocked).length}/{selectedAchievements.length} desbloqueados
+              </span>
+            </h4>
+            <button onClick={() => setConfirmResetAt("hitos")}
+              className="rounded-full border border-red-900 px-4 py-2 text-sm hover:bg-stone-800">🔄 Reiniciar tablero</button>
+          </div>
+          {resetConfirmation("hitos")}
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {selectedAchievements.map((a) => (
               <div key={a.id} className={`rounded-2xl border p-3 ${a.unlocked ? "border-amber-600 bg-amber-950/50" : "border-stone-800 bg-stone-950/60"}`}>

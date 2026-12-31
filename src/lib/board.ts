@@ -18,8 +18,16 @@ export type Player = Adventurer;
 export interface ActivityItem { id: string; text: string; at: number }
 export interface BoardState { quests: Quest[]; activity: ActivityItem[]; players: Adventurer[]; epoch?: number; migrations?: string[] }
 
-/** Migración única: limpia automáticamente el progreso de ejemplo de la demo antigua. */
+/** Migraciones únicas: limpian automáticamente el progreso de ejemplo de la demo antigua. */
 export const LEGACY_DEMO_RESET_MIGRATION = "legacy-demo-reset-v1";
+export const LEGACY_DEMO_RESET_MIGRATION_V2 = "legacy-demo-reset-v2";
+const LEGACY_DEMO_MIGRATIONS = [LEGACY_DEMO_RESET_MIGRATION, LEGACY_DEMO_RESET_MIGRATION_V2];
+/**
+ * Instante en que el seed limpio sustituyó a la demo empezada (merge de la
+ * PR #5, 30 dic 2026 12:02 CET). Una misión seed completada después ya es
+ * progreso real de alguien que empezó de cero, no el ejemplo antiguo.
+ */
+const LEGACY_DEMO_CUTOFF = Date.parse("2026-12-30T12:02:21+01:00");
 
 export const COLUMNS: { id: ColumnId; title: string; emoji: string; hint: string }[] = [
   { id: "taberna", title: "Taberna", emoji: "🍺", hint: "Misiones esperando héroe" },
@@ -125,7 +133,7 @@ export function seedBoard(now = Date.now()): BoardState {
   return {
     quests: cleanQuests(players, now),
     activity: [{ id: "a0", text: "🏰 El gremio abrió el tablón de misiones: todo por hacer", at: now }],
-    players, epoch: 0, migrations: [LEGACY_DEMO_RESET_MIGRATION],
+    players, epoch: 0, migrations: [...LEGACY_DEMO_MIGRATIONS],
   };
 }
 
@@ -144,12 +152,34 @@ function preservedSpecialQuests(state: BoardState, players: Adventurer[]): Quest
     }));
 }
 
-/** Reinicia a cero conservando jugadores, avatares y misiones especiales ya añadidas. */
+const SEED_QUEST_IDS = new Set(CLEAN_QUESTS.map(([id]) => id));
+
+/**
+ * Misiones propias (ni seed ni especiales) devueltas a la Taberna sin
+ * progreso: reiniciar no debe borrar el trabajo que el usuario escribió.
+ */
+function preservedOwnQuests(state: BoardState, players: Adventurer[]): Quest[] {
+  return state.quests
+    .filter((q) => !SEED_QUEST_IDS.has(q.id) && !SPECIAL_QUEST_IDS.has(q.id))
+    .map((q) => ({
+      ...q,
+      column: "taberna" as ColumnId,
+      assignee: players.some((p) => p.id === q.assignee) ? q.assignee : players[0].id,
+      comments: [],
+      completedAt: null,
+    }));
+}
+
+/**
+ * Reinicia a cero conservando jugadores, avatares, misiones especiales ya
+ * añadidas y misiones propias (estas últimas vuelven a la Taberna sin
+ * progreso ni comentarios, para que XP/hitos/estadísticas queden a 0).
+ */
 export function resetBoard(state: BoardState, now = Date.now()): BoardState {
   const players = state.players.length ? state.players.map((p) => ({ ...p })) : defaultPlayers();
-  const migrations = [...new Set([...(state.migrations ?? []), LEGACY_DEMO_RESET_MIGRATION])];
+  const migrations = [...new Set([...(state.migrations ?? []), ...LEGACY_DEMO_MIGRATIONS])];
   return {
-    quests: [...preservedSpecialQuests(state, players), ...cleanQuests(players, now)],
+    quests: [...preservedSpecialQuests(state, players), ...preservedOwnQuests(state, players), ...cleanQuests(players, now)],
     activity: [{ id: `a${now}-reset`, text: "🔄 Tablero reiniciado: la aventura empieza de cero", at: now }],
     players,
     migrations,
@@ -165,27 +195,25 @@ export function hasStartedProgress(state: BoardState): boolean {
 }
 
 /**
- * ¿Parece progreso de ejemplo, aunque no sea exacto? Solo sirve para ofrecer
- * el botón manual; nunca basta para borrar automáticamente.
- */
-export function looksLikeLegacyDemo(state: BoardState): boolean {
-  const demoIds = new Set([...CLEAN_QUESTS.map(([id]) => id), ...SPECIAL_QUEST_IDS]);
-  return hasStartedProgress(state) && state.quests.length > 0 &&
-    state.quests.every((q) => demoIds.has(q.id));
-}
-
-/**
- * Firma exacta del seed anterior al reset: las 8 misiones de ejemplo con sus
- * columnas originales (q1/q5/q8 en aventura, q3/q6 en botín: 350 XP de
- * gremio y, para Sergio, q6 completada = 300 XP e hitos 3/12), sin comentarios
- * ni misiones propias. Se tolera la misión de las 12 uvas ya añadida y
- * cualquier party/avatar personalizado, que se conservan.
+ * Columnas originales del seed anterior al reset: q1/q5/q8 en aventura y
+ * q3/q6 en botín (350 XP de gremio; para Sergio, q6 completada = 300 XP,
+ * nivel 2 e hitos 3/12).
  */
 const LEGACY_DEMO_COLUMNS: Record<string, ColumnId> = {
   q1: "aventura", q2: "taberna", q3: "botin", q4: "taberna",
   q5: "aventura", q6: "botin", q7: "taberna", q8: "aventura",
 };
+const SEED_QUEST_TITLES = new Map(CLEAN_QUESTS.map(([id, title]) => [id, title]));
+const normalizeQuestTitle = (title: string) => title.trim().toLowerCase().replace(/\s+/g, " ");
+const isSeedQuest = (q: Quest) => SEED_QUEST_TITLES.get(q.id) === q.title;
+const isSpecialQuest = (q: Quest) => SPECIAL_QUEST_IDS.has(q.id) ||
+  normalizeQuestTitle(q.title) === normalizeQuestTitle("Las 12 uvas sin atragantarse");
 
+/**
+ * Firma exacta del seed anterior al reset (migración v1): las 8 misiones de
+ * ejemplo intactas, sin comentarios ni misiones propias. Se tolera la misión
+ * de las 12 uvas ya añadida y cualquier party/avatar personalizado.
+ */
 export function isExactLegacyDemo(state: BoardState): boolean {
   if ((state.epoch ?? 0) > 0) return false; // ya hubo un reset: lo que haya es progreso real
   if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION)) return false;
@@ -205,32 +233,89 @@ export function isExactLegacyDemo(state: BoardState): boolean {
   });
 }
 
+/**
+ * Detección robusta (migración v2) del progreso de ejemplo antiguo, aunque el
+ * estado ya no sea exacto. La v1 no reseteó el móvil de Sergio (3/12 hitos,
+ * 300 XP, 1 de 3 asignadas con las uvas) porque cualquier variación rompía la
+ * firma exacta y, al cargar, la v1 quedó marcada sin resetear. Por eso la v2
+ * se ejecuta aunque la v1 conste como aplicada.
+ *
+ * Se tolera: misión de las 12 uvas añadida, jugadores/avatar/título
+ * personalizados, comentarios y crónica, misiones seed editadas (descripción,
+ * asignado, clase, prioridad, fecha) o borradas, columnas parcialmente
+ * cambiadas y misiones propias aún sin empezar (se conservan en la Taberna).
+ *
+ * No se toca progreso real inequívoco: epoch > 0 (ya hubo un reset manual),
+ * misiones propias/especiales completadas, más botín seed del que
+ * traía la demo (q3+q6, 350 XP) o misiones seed completadas después de que
+ * el seed limpio sustituyera a la demo empezada.
+ */
+export function isLegacyDemoProgress(state: BoardState): boolean {
+  if ((state.epoch ?? 0) > 0) return false;
+  if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION_V2)) return false;
+  const seedQuests = state.quests.filter(isSeedQuest);
+  const specialQuests = state.quests.filter((q) => !isSeedQuest(q) && isSpecialQuest(q));
+  const ownQuests = state.quests.filter((q) => !isSeedQuest(q) && !isSpecialQuest(q));
+  // Al menos 3 de las 8 misiones seed reconocibles (id + título), sin duplicados.
+  if (seedQuests.length < 3 || new Set(seedQuests.map((q) => q.id)).size !== seedQuests.length) return false;
+  if (specialQuests.length > 1) return false;
+  // Lo completado tiene que ser seed: una misión propia/especial en botín ya
+  // es progreso real y solo lo reinicia el botón manual. Lo propio en marcha
+  // sí se devuelve a la Taberna (Sergio pidió todo reseteado, sin borrarlo).
+  if ([...ownQuests, ...specialQuests].some((q) => q.column === "botin" || q.completedAt !== null)) return false;
+  const completedSeed = seedQuests.filter((q) => q.column === "botin" || q.completedAt !== null);
+  const activeSeed = seedQuests.filter((q) => q.column === "aventura");
+  if (completedSeed.length === 0 && activeSeed.length === 0) return false; // ya está a cero
+  // El botín de la demo era q3 (50 XP) + q6 (300 XP); más que eso es real.
+  if (completedSeed.length > 2 || completedSeed.some((q) => q.id !== "q3" && q.id !== "q6")) return false;
+  if (completedSeed.reduce((sum, q) => sum + q.xp, 0) > 350) return false;
+  if (activeSeed.length > 5) return false;
+  // Completada tras el seed limpio = progreso real posterior, no el ejemplo.
+  if (completedSeed.some((q) => q.completedAt !== null && q.completedAt > LEGACY_DEMO_CUTOFF)) return false;
+  // Firma suficiente: q6 en botín (la captura: 300 XP e hitos 3/12) o una
+  // combinación de botín + aventura propia de la demo empezada.
+  const q6Done = completedSeed.some((q) => q.id === "q6");
+  return q6Done || (completedSeed.length >= 1 && activeSeed.length >= 1);
+}
+
+/**
+ * ¿Parece progreso de ejemplo? Sirve para ofrecer el aviso manual cuando la
+ * migración automática no debe tocar el estado.
+ */
+export function looksLikeLegacyDemo(state: BoardState): boolean {
+  if (isLegacyDemoProgress(state)) return true;
+  const demoIds = new Set([...CLEAN_QUESTS.map(([id]) => id), ...SPECIAL_QUEST_IDS]);
+  return hasStartedProgress(state) && state.quests.length > 0 &&
+    state.quests.every((q) => demoIds.has(q.id));
+}
+
 export interface BoardMigrationResult { state: BoardState; migrated: boolean; changed: boolean }
 
 /**
  * Migración versionada al cargar/importar/recibir de otra pestaña:
- * - estado demo exacto sin migrar -> reset automático a cero (conserva party,
- *   avatares y las 12 uvas), sin exigir clic aunque el aviso se descartara;
- * - cualquier otro estado -> solo se marca la migración como aplicada, para
- *   no borrar nunca progreso real posterior que se parezca al ejemplo.
+ * - progreso de ejemplo antiguo (exacto o con variaciones) -> reset
+ *   automático a cero conservando party, avatares, las 12 uvas y misiones
+ *   propias en la Taberna, sin exigir clic y aunque la v1 ya conste marcada;
+ * - cualquier otro estado -> solo se marcan las migraciones como aplicadas,
+ *   para no borrar nunca progreso real posterior que se parezca al ejemplo.
  */
 export function migrateBoardState(state: BoardState, now = Date.now()): BoardMigrationResult {
-  if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION)) {
+  if (state.migrations?.includes(LEGACY_DEMO_RESET_MIGRATION_V2)) {
     return { state, migrated: false, changed: false };
   }
-  if (isExactLegacyDemo(state)) {
+  if (isLegacyDemoProgress(state)) {
     const reset = resetBoard(state, now);
     return {
       state: {
         ...reset,
-        activity: [{ id: `a${now}-migracion-demo`, text: "🔄 Progreso de ejemplo de la demo antigua reiniciado automáticamente: todo a cero", at: now }],
+        activity: [{ id: `a${now}-migracion-demo`, text: "🔄 Progreso de ejemplo de la demo antigua reiniciado automáticamente: estadísticas, XP e hitos a cero", at: now }],
       },
       migrated: true,
       changed: true,
     };
   }
   return {
-    state: { ...state, migrations: [...(state.migrations ?? []), LEGACY_DEMO_RESET_MIGRATION] },
+    state: { ...state, migrations: [...new Set([...(state.migrations ?? []), ...LEGACY_DEMO_MIGRATIONS])] },
     migrated: false,
     changed: true,
   };
@@ -503,7 +588,7 @@ export function unlockedAchievements(state: BoardState, now = Date.now()): Achie
 
 /* ---------- Exportar / importar / compartir ---------- */
 export function exportBoard(state: BoardState, now = Date.now()): string {
-  return JSON.stringify({ app: "questboard", version: 5, exportedAt: new Date(now).toISOString(), state }, null, 2);
+  return JSON.stringify({ app: "questboard", version: 6, exportedAt: new Date(now).toISOString(), state }, null, 2);
 }
 
 function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | null {
