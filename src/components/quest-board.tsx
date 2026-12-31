@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addComment, addPlayer, addQuest, addSpecialQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasSpecialQuest, SPECIAL_QUEST_TEMPLATES,
+  addComment, addNikoStark, addPlayer, addQuest, addSpecialQuest, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasNikoStark, hasSpecialQuest, questParticipants, SPECIAL_QUEST_TEMPLATES,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
   loadBoardAndMigrate, looksLikeLegacyDemo, migrateBoardState, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
@@ -267,6 +267,33 @@ export default function QuestBoard() {
       {resetConfirmation("top")}
       {notice && <p role="status" className="mt-3 rounded-2xl border border-amber-900/60 bg-stone-900 px-4 py-2 text-sm">{notice}</p>}
 
+      {(() => {
+        const nikoReady = hasNikoStark(state);
+        const uvas = state.quests.find((q) => q.id === "tpl-nochevieja-12-uvas-2026");
+        const teamReady = Boolean(uvas && questParticipants(uvas).length > 1);
+        return (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cyan-800/70 bg-gradient-to-r from-stone-950 to-cyan-950/60 px-5 py-4" aria-label="Perfil de Niko Stark">
+            <div className="flex items-center gap-3">
+              <PixelAvatar avatar="niko-stark" color="#38bdf8" size={56} title="Avatar pixel de Niko Stark con esmoquin y reactor ARC" />
+              <div>
+                <p className="font-black">🤵 Niko Stark</p>
+                <p className="mt-1 text-sm text-stone-300">Esmoquin, pajarita y reactor ARC. {teamReady ? "Ya está en tu party y la misión de las 12 uvas es en equipo: +120 XP para cada uno al completarla." : "Añádelo a tu party y la misión de las 12 uvas quedará en equipo Sergio + Niko: +120 XP para cada uno."}</p>
+              </div>
+            </div>
+            <button disabled={nikoReady && teamReady}
+              onClick={() => {
+                setState((current) => addNikoStark(current));
+                setSelectedPlayerId(state.players.find((pl) => pl.id === "niko" || pl.name.toLowerCase().startsWith("niko"))?.id ?? "niko");
+                clearFilters();
+                setNotice("🤵 ¡Niko Stark en la party! Misión de las 12 uvas en equipo y progreso guardado automáticamente");
+              }}
+              className="rounded-full bg-cyan-500 px-5 py-2.5 font-bold text-stone-950 hover:bg-cyan-400 disabled:cursor-default disabled:bg-stone-700 disabled:text-stone-300">
+              {nikoReady && teamReady ? "✅ Niko Stark en tu party" : nikoReady ? "🍇 Poner las uvas en equipo" : "🤵 Añadir a Niko Stark"}
+            </button>
+          </div>
+        );
+      })()}
+
       <div className="mt-4 grid gap-3" aria-label="Misiones especiales">
         {SPECIAL_QUEST_TEMPLATES.map((template) => {
           const already = hasSpecialQuest(state, template.id);
@@ -274,7 +301,7 @@ export default function QuestBoard() {
             <div key={template.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-purple-800/70 bg-gradient-to-r from-purple-950/80 to-stone-900 px-5 py-4">
               <div>
                 <p className="font-black">{template.emoji} Misión de Nochevieja: {template.title} <span className="text-amber-300">+120 XP</span></p>
-                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, y se asigna a Sergio en la Taberna. Tu progreso no se toca.</p>
+                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, en la Taberna para Sergio{hasNikoStark(state) ? " y Niko Stark en equipo (+120 XP para cada uno)" : ""}. Tu progreso no se toca.</p>
               </div>
               <button
                 disabled={already}
@@ -573,6 +600,7 @@ export default function QuestBoard() {
                 {colQuests.length === 0 && <p className="px-1 text-sm text-stone-500">Nada por aquí… de momento 🕸️</p>}
                 {colQuests.map((q) => {
                   const hero = state.players.find((a) => a.id === q.assignee);
+                  const team = questParticipants(q).map((id) => state.players.find((a) => a.id === id)).filter(Boolean) as Adventurer[];
                   const questTag = TAGS.find((t) => t.id === q.tag);
                   const questPriority = PRIORITIES.find((p) => p.id === q.priority);
                   const open = openId === q.id;
@@ -588,11 +616,15 @@ export default function QuestBoard() {
                         {dueBadge(q)}
                       </p>
                       <p className="mt-2 text-xs text-stone-400">
-                        {DIFF_LABEL[q.difficulty]} · ⭐ {q.xp} XP ·{" "}
-                        <span className="inline-flex items-center gap-1 align-middle" style={{ color: hero?.color }}>
-                          {hero && <PixelAvatar avatar={hero.avatar} color={hero.color} size={24} title={`Avatar de ${hero.name}`} />}
-                          {hero?.name}
-                        </span> Nv. {levelFromXp(partyXp(state, q.assignee))}
+                        {DIFF_LABEL[q.difficulty]} · ⭐ {q.xp} XP{team.length > 1 ? " para cada uno" : ""} ·{" "}
+                        {team.length > 1 && <span className="font-bold text-cyan-300">👥 Equipo: </span>}
+                        {team.map((member, i) => (
+                          <span key={member.id} className="inline-flex items-center gap-1 align-middle" style={{ color: member.color }}>
+                            {i > 0 && <span className="text-stone-400">+</span>}
+                            <PixelAvatar avatar={member.avatar} color={member.color} size={24} title={`Avatar de ${member.name}`} />
+                            {member.name} Nv. {levelFromXp(partyXp(state, member.id))}
+                          </span>
+                        ))}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-1 text-xs">
                         <button aria-label={`Mover «${q.title}» a la columna anterior`} onClick={() => moveBy(q, -1)} className={chipBtn}>←</button>

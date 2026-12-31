@@ -12,6 +12,8 @@ export interface Quest {
   id: string; title: string; description: string; column: ColumnId;
   xp: number; difficulty: Difficulty; assignee: string; comments: QuestComment[];
   tag: QuestTag; priority: Priority; dueDate: string | null; completedAt: number | null;
+  /** Compañeros de equipo además del asignado: ganan el mismo XP al completar. */
+  team?: string[];
 }
 export interface Adventurer { id: string; name: string; role: string; emoji: string; color: string; avatar: AvatarId }
 export type Player = Adventurer;
@@ -47,13 +49,19 @@ export const PLAYER_COLORS = ["#f59e0b","#38bdf8","#a78bfa","#34d399","#fb7185",
 
 export const PARTY: Adventurer[] = [
   { id: "sergio", name: "Sergio", role: "Paladín del código", emoji: "🛡️", color: "#f59e0b", avatar: "paladin" },
-  { id: "niko", name: "Niko", role: "Mago de la Mark 50", emoji: "🧙", color: "#38bdf8", avatar: "maga" },
+  { id: "niko", name: "Niko Stark", role: "Ingeniero de esmoquin y reactor ARC", emoji: "🤵", color: "#38bdf8", avatar: "niko-stark" },
   { id: "luna", name: "Luna", role: "Pícara sigilosa", emoji: "🌙", color: "#a78bfa", avatar: "picaro" },
   { id: "bruno", name: "Bruno", role: "Bárbaro amable", emoji: "🪓", color: "#34d399", avatar: "barbaro" },
 ];
 export const defaultPlayers = (): Adventurer[] => PARTY.map((p) => ({ ...p }));
 
 export const XP_BY_DIFFICULTY: Record<Difficulty, number> = { facil: 50, media: 120, epica: 300 };
+
+/** Participantes de una misión: asignado + equipo, sin duplicados. */
+export const questParticipants = (quest: Pick<Quest, "assignee" | "team">): string[] =>
+  [...new Set([quest.assignee, ...(quest.team ?? [])])];
+export const isQuestForPlayer = (quest: Pick<Quest, "assignee" | "team">, playerId: string): boolean =>
+  questParticipants(quest).includes(playerId);
 
 export const TAGS: { id: QuestTag; label: string; emoji: string }[] = [
   { id: "combate", label: "Combate", emoji: "⚔️" },
@@ -147,6 +155,9 @@ function preservedSpecialQuests(state: BoardState, players: Adventurer[]): Quest
       ...q,
       column: "taberna" as ColumnId,
       assignee: players.some((p) => p.id === q.assignee) ? q.assignee : players[0].id,
+      ...((q.team ?? []).some((id) => id !== q.assignee && players.some((p) => p.id === id))
+        ? { team: (q.team ?? []).filter((id) => id !== q.assignee && players.some((p) => p.id === id)) }
+        : {}),
       comments: [],
       completedAt: null,
     }));
@@ -165,6 +176,9 @@ function preservedOwnQuests(state: BoardState, players: Adventurer[]): Quest[] {
       ...q,
       column: "taberna" as ColumnId,
       assignee: players.some((p) => p.id === q.assignee) ? q.assignee : players[0].id,
+      ...((q.team ?? []).some((id) => id !== q.assignee && players.some((p) => p.id === id))
+        ? { team: (q.team ?? []).filter((id) => id !== q.assignee && players.some((p) => p.id === id)) }
+        : {}),
       comments: [],
       completedAt: null,
     }));
@@ -417,16 +431,64 @@ export function addSpecialQuest(state: BoardState, templateId: string, now = Dat
   const hero = state.players.find((p) => p.id === "sergio")
     ?? state.players.find((p) => normalizeTitle(p.name) === "sergio")
     ?? state.players[0];
+  const niko = state.players.find((p) => p.id !== hero.id && isNikoStarkPlayer(p));
   const quest: Quest = {
     id: templateQuestId(template.id), title: template.title, description: template.description,
     column: "taberna", difficulty: template.difficulty, xp: XP_BY_DIFFICULTY[template.difficulty],
-    assignee: hero.id, comments: [], tag: template.tag, priority: template.priority,
+    assignee: hero.id, team: niko ? [niko.id] : [], comments: [], tag: template.tag, priority: template.priority,
     dueDate: template.dueDate, completedAt: null,
   };
   return {
     ...state,
     quests: [quest, ...state.quests],
-    activity: log(state, `${template.emoji} Misión especial en la taberna: «${template.title}» (+${quest.xp} XP) para ${hero.emoji} ${hero.name}`, now),
+    activity: log(state, `${template.emoji} Misión especial en la taberna: «${template.title}» (+${quest.xp} XP${niko ? " para cada uno" : ""}) para ${hero.emoji} ${hero.name}${niko ? ` y 🤵 ${niko.name} en equipo` : ""}`, now),
+  };
+}
+
+/* ---------- Perfil especial: Niko Stark ---------- */
+export const NIKO_STARK_PROFILE = {
+  name: "Niko Stark",
+  role: "Ingeniero de esmoquin y reactor ARC",
+  emoji: "🤵",
+  color: "#38bdf8",
+  avatar: "niko-stark" as AvatarId,
+};
+const isNikoName = (name: string) => ["niko", "niko stark"].includes(normalizeTitle(name));
+export const isNikoStarkPlayer = (player: Adventurer): boolean =>
+  player.avatar === NIKO_STARK_PROFILE.avatar && isNikoName(player.name);
+export const hasNikoStark = (state: BoardState): boolean => state.players.some(isNikoStarkPlayer);
+
+/**
+ * Crea o actualiza el perfil de Niko Stark en la party guardada, sin
+ * duplicados y sin tocar progreso: si ya existe Niko, conserva su id (y con
+ * él sus misiones, XP e hitos) y solo actualiza nombre/título/avatar.
+ * Además deja la misión de las 12 uvas en equipo Sergio + Niko, añadiéndola
+ * si aún no estaba; al completarla, cada uno gana sus 120 XP.
+ */
+export function addNikoStark(state: BoardState, now = Date.now()): BoardState {
+  const existing = state.players.find((p) => p.id === "niko") ?? state.players.find((p) => isNikoName(p.name));
+  const nikoId = existing?.id ?? "niko";
+  const players = existing
+    ? state.players.map((p) => p.id === existing.id ? { ...p, ...NIKO_STARK_PROFILE } : p)
+    : [...state.players, { id: nikoId, ...NIKO_STARK_PROFILE }];
+  let next: BoardState = { ...state, players };
+  if (!hasSpecialQuest(next, "nochevieja-12-uvas-2026")) {
+    next = addSpecialQuest(next, "nochevieja-12-uvas-2026", now);
+  }
+  const sergio = players.find((p) => p.id === "sergio") ?? players.find((p) => normalizeTitle(p.name) === "sergio");
+  const leadId = sergio?.id ?? players[0].id;
+  next = {
+    ...next,
+    quests: next.quests.map((q) => isSpecialQuest(q)
+      ? { ...q, assignee: leadId, team: [...new Set([leadId, nikoId])].filter((id) => id !== leadId) }
+      : q),
+  };
+  const already = existing && isNikoStarkPlayer(existing);
+  return {
+    ...next,
+    activity: log(next, already
+      ? "🤵 Niko Stark ya estaba en la party: misión de las 12 uvas en equipo con Sergio"
+      : "🤵 Niko Stark se une a la party con esmoquin y reactor ARC: misión de las 12 uvas en equipo con Sergio", now),
   };
 }
 
@@ -435,15 +497,17 @@ export function moveQuest(state: BoardState, questId: string, to: ColumnId, now 
   if (!quest || quest.column === to) return state;
   const col = COLUMNS.find((c) => c.id === to)!;
   const before = new Set(unlockedAchievements(state).filter((a) => a.unlocked).map((a) => a.id));
-  const heroBefore = new Set(playerAchievements(state, quest.assignee).filter((a) => a.unlocked).map((a) => a.id));
+  const participants = questParticipants(quest);
+  const heroBefore = new Map(participants.map((id) => [id, new Set(playerAchievements(state, id).filter((a) => a.unlocked).map((a) => a.id))]));
   const next: BoardState = {
     ...state,
     quests: state.quests.map((x) => (x.id === questId
       ? { ...x, column: to, completedAt: to === "botin" ? now : null } : x)),
     activity: state.activity,
   };
+  const teamNames = participants.map((id) => state.players.find((p) => p.id === id)?.name).filter(Boolean).join(" + ");
   const text = to === "botin"
-    ? `🏆 «${quest.title}» completada: +${quest.xp} XP de botín`
+    ? `🏆 «${quest.title}» completada${participants.length > 1 ? ` en equipo (${teamNames})` : ""}: +${quest.xp} XP${participants.length > 1 ? " para cada uno" : " de botín"}`
     : `${col.emoji} «${quest.title}» pasa a ${col.title}`;
   let activity = log(state, text, now);
   for (const a of unlockedAchievements(next)) {
@@ -451,10 +515,12 @@ export function moveQuest(state: BoardState, questId: string, to: ColumnId, now 
       activity = [{ id: `a${now}-logro-${a.id}`, text: `🎖️ Logro desbloqueado: ${a.emoji} ${a.name}`, at: now }, ...activity].slice(0, 40);
     }
   }
-  const hero = state.players.find((p) => p.id === quest.assignee);
-  for (const a of playerAchievements(next, quest.assignee)) {
-    if (a.unlocked && !heroBefore.has(a.id)) {
-      activity = [activity[0], { id: `a${now}-hito-${quest.assignee}-${a.id}`, text: `🏅 ${hero?.emoji ?? "🧭"} ${hero?.name ?? "Aventurero"} consigue el hito: ${a.emoji} ${a.name}`, at: now }, ...activity.slice(1)].slice(0, 40);
+  for (const participantId of participants) {
+    const hero = state.players.find((p) => p.id === participantId);
+    for (const a of playerAchievements(next, participantId)) {
+      if (a.unlocked && !heroBefore.get(participantId)?.has(a.id)) {
+        activity = [activity[0], { id: `a${now}-hito-${participantId}-${a.id}`, text: `🏅 ${hero?.emoji ?? "🧭"} ${hero?.name ?? "Aventurero"} consigue el hito: ${a.emoji} ${a.name}`, at: now }, ...activity.slice(1)].slice(0, 40);
+      }
     }
   }
   return { ...next, activity };
@@ -468,6 +534,7 @@ export function updateQuest(state: BoardState, questId: string,
     quests: state.quests.map((x) => {
       if (x.id !== questId) return x;
       const next = { ...x, ...patch, title: (patch.title ?? x.title).trim() || x.title, dueDate: patch.dueDate === undefined ? x.dueDate : patch.dueDate || null };
+      next.team = (x.team ?? []).filter((id) => id !== next.assignee);
       if (patch.difficulty) next.xp = XP_BY_DIFFICULTY[patch.difficulty];
       return next;
     }),
@@ -493,7 +560,7 @@ export function addComment(state: BoardState, questId: string, author: string, t
 }
 
 export function partyXp(state: BoardState, adventurerId: string): number {
-  return state.quests.filter((q) => q.column === "botin" && q.assignee === adventurerId)
+  return state.quests.filter((q) => q.column === "botin" && isQuestForPlayer(q, adventurerId))
     .reduce((sum, q) => sum + q.xp, 0);
 }
 
@@ -511,7 +578,7 @@ export function filterQuests(quests: Quest[], filters: QuestFilters, today = tod
   const query = (filters.query ?? "").trim().toLowerCase();
   return quests.filter((q) => {
     if (query && !`${q.title} ${q.description}`.toLowerCase().includes(query)) return false;
-    if (filters.assignee && q.assignee !== filters.assignee) return false;
+    if (filters.assignee && !isQuestForPlayer(q, filters.assignee)) return false;
     if (filters.tag && q.tag !== filters.tag) return false;
     if (filters.difficulty && q.difficulty !== filters.difficulty) return false;
     if (filters.priority && q.priority !== filters.priority) return false;
@@ -554,13 +621,13 @@ export function guildStats(state: BoardState, now = Date.now()): GuildStats {
     total: state.quests.length,
     completed: completed.length,
     completionRate: state.quests.length ? Math.round((completed.length / state.quests.length) * 100) : 0,
-    totalXp: completed.reduce((s, q) => s + q.xp, 0),
+    totalXp: completed.reduce((s, q) => s + q.xp * questParticipants(q).length, 0),
     overdue: state.quests.filter((q) => isOverdue(q, today)).length,
     dueSoon: state.quests.filter((q) => ["hoy", "pronto"].includes(dueStatus(q, today) ?? "")).length,
     byColumn,
     ranking: state.players.map((adventurer) => {
       const xp = partyXp(state, adventurer.id);
-      return { adventurer, xp, level: levelFromXp(xp), completed: completed.filter((q) => q.assignee === adventurer.id).length };
+      return { adventurer, xp, level: levelFromXp(xp), completed: completed.filter((q) => isQuestForPlayer(q, adventurer.id)).length };
     }).sort((a, b) => b.xp - a.xp || b.completed - a.completed),
     streakDays: completionStreak(state, now),
     completedLast7Days: completed.filter((q) => q.completedAt && now - q.completedAt < 7 * 86_400_000).length,
@@ -588,7 +655,7 @@ export function unlockedAchievements(state: BoardState, now = Date.now()): Achie
 
 /* ---------- Exportar / importar / compartir ---------- */
 export function exportBoard(state: BoardState, now = Date.now()): string {
-  return JSON.stringify({ app: "questboard", version: 6, exportedAt: new Date(now).toISOString(), state }, null, 2);
+  return JSON.stringify({ app: "questboard", version: 7, exportedAt: new Date(now).toISOString(), state }, null, 2);
 }
 
 function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | null {
@@ -602,6 +669,9 @@ function normalizeQuest(raw: unknown, players: Adventurer[] = PARTY): Quest | nu
     column: q.column as ColumnId, difficulty,
     xp: typeof q.xp === "number" && q.xp > 0 ? q.xp : XP_BY_DIFFICULTY[difficulty],
     assignee: typeof q.assignee === "string" && players.some((a) => a.id === q.assignee) ? q.assignee : players[0].id,
+    ...(Array.isArray(q.team) && q.team.length
+      ? { team: [...new Set(q.team.filter((id): id is string => typeof id === "string" && id !== q.assignee && players.some((a) => a.id === id)))] }
+      : {}),
     comments: Array.isArray(q.comments) ? q.comments.filter((c) => c && typeof c.text === "string")
       .map((c, i) => ({ id: typeof c.id === "string" ? c.id : `c${i}`, author: String(c.author ?? "Aventurero"), text: c.text, at: typeof c.at === "number" ? c.at : 0 })) : [],
     tag: TAGS.some((t) => t.id === q.tag) ? (q.tag as QuestTag) : "exploracion",
@@ -726,7 +796,10 @@ export function deletePlayer(state: BoardState, playerId: string, now = Date.now
   return {
     ...state,
     players,
-    quests: state.quests.map((q) => q.assignee === playerId ? { ...q, assignee: heir.id } : q),
+    quests: state.quests.map((q) => {
+      const assignee = q.assignee === playerId ? heir.id : q.assignee;
+      return { ...q, assignee, team: (q.team ?? []).filter((id) => id !== playerId && id !== assignee) };
+    }),
     activity: log(state, `👋 ${hero.emoji} ${hero.name} deja la party${reassigned ? `; ${reassigned} misión(es) pasan a ${heir.emoji} ${heir.name}` : ""}`, now),
   };
 }
@@ -739,7 +812,7 @@ export interface PlayerStats {
 }
 
 export function playerStreak(state: BoardState, playerId: string, now = Date.now()): number {
-  const days = new Set(state.quests.filter((q) => q.assignee === playerId && q.completedAt).map((q) => todayKey(q.completedAt!)));
+  const days = new Set(state.quests.filter((q) => isQuestForPlayer(q, playerId) && q.completedAt).map((q) => todayKey(q.completedAt!)));
   let cursor = todayKey(now);
   if (!days.has(cursor)) cursor = addDaysKey(cursor, -1);
   let streak = 0;
@@ -750,7 +823,7 @@ export function playerStreak(state: BoardState, playerId: string, now = Date.now
 export function playerStats(state: BoardState, playerId: string, now = Date.now()): PlayerStats | null {
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return null;
-  const mine = state.quests.filter((q) => q.assignee === playerId);
+  const mine = state.quests.filter((q) => isQuestForPlayer(q, playerId));
   const done = mine.filter((q) => q.column === "botin");
   const xp = done.reduce((sum, q) => sum + q.xp, 0);
   const level = levelFromXp(xp);
@@ -780,7 +853,7 @@ export interface PlayerAchievement extends Achievement { progress: number; targe
 export function playerAchievements(state: BoardState, playerId: string, now = Date.now()): PlayerAchievement[] {
   const stats = playerStats(state, playerId, now);
   if (!stats) return [];
-  const distinctTags = new Set(state.quests.filter((q) => q.assignee === playerId && q.column === "botin").map((q) => q.tag)).size;
+  const distinctTags = new Set(state.quests.filter((q) => isQuestForPlayer(q, playerId) && q.column === "botin").map((q) => q.tag)).size;
   const defs: [string, string, string, string, number, number][] = [
     ["primer-botin", "Primer botín", "🎒", "Completa tu primera misión", stats.completed, 1],
     ["cazador-personal", "Cazador en solitario", "🏹", "Completa 5 misiones", stats.completed, 5],

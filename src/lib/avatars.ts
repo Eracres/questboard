@@ -1,5 +1,5 @@
 /* Avatares pixel art 8 bits propios: personajes chibi de cuerpo entero (mapas 32x32, cabeza grande, armas y plataforma), sin imágenes externas. */
-export const AVATAR_IDS = ["caballero", "maga", "arquera", "picaro", "clerigo", "barbaro", "dragon", "elfa", "enano", "nigromante", "barda", "paladin", "druida", "asesino"] as const;
+export const AVATAR_IDS = ["caballero", "maga", "arquera", "picaro", "clerigo", "barbaro", "dragon", "elfa", "enano", "nigromante", "barda", "paladin", "druida", "asesino", "niko-stark"] as const;
 export type AvatarId = (typeof AVATAR_IDS)[number];
 export interface PixelAvatarDef { id: AvatarId; label: string; rows: string[]; palette: Record<string, string> }
 
@@ -481,6 +481,40 @@ export const PIXEL_AVATARS: PixelAvatarDef[] = [
     "....BBbBBBBBbBBBBBbBBBBBbBBB....",
     "....bbbbbbbbbbbbbbbbbbbbbbbb....",
   ] },
+  { id: "niko-stark", label: "Niko Stark", palette: {"F": "#f5e6c8", "S": "#f7e3c3", "K": "#111827", "W": "#ffffff", "C": "#22d3ee", "G": "#facc15", "B": "#6b7280", "D": "#1f2937"}, rows: [
+    "............FFFFFFFF............",
+    "..........fFFfFFfFFfFF..........",
+    "........FFfFFfFFfFFfFFfF........",
+    ".......fFFfFFfFFfFFfFFfFF.......",
+    ".......fFFfFFfFFfFFfFFfFF.......",
+    "......FfFFfSFFSSFFSSFFfFFf......",
+    "......FFFFSSSSSSSSSSSSFFFF......",
+    "......FFFSSSSSSSSSSSSSSFFF......",
+    "......FFFSSWKSSSSSSWKSSFFF......",
+    "......FFSSSKKSSSSSSKKSSSFF......",
+    "......FFFSSKKSSSSSSKKSSFFF......",
+    ".......FSqqqSSSssSSSqqqSF.......",
+    ".......FSqqqSSSSSSSSqqqSF.......",
+    "........FFFSSSSkkSSSSFFF........",
+    "..........FFFFFFFFFFFF..........",
+    "............FFFFFFFF............",
+    "........KKKWWKKAAKKWWKKK........",
+    ".....KKKKKKWWKKAAKKWWKKKKKK.....",
+    ".....KKKKKKKkWWWWWWAAAKKKKK.....",
+    ".....KKKKKKKkWWWWWWkKKKKKKK.....",
+    ".....KKKKKKKKkWCCWkKKKKKKKK.....",
+    ".....KKKKKKGKkCWCCkKGKKKKKK.....",
+    ".....KKKKKKKKKkCCkKKKKKKKKK.....",
+    "....FFFFKKKGKKKWWKKKGKKKFFFF....",
+    "....FFFFKKKKKKKKKKKKKKKKFFFF....",
+    "....FFFFKKKKKKKKKKKKKKKKFFFF....",
+    "..........DDDDD..DDDDD..........",
+    "..........DDDDD..DDDDD..........",
+    ".........KKKKKKKKKKKKKK.........",
+    ".........KKKKKKKKKKKKKK.........",
+    "....BBBBBBBBBBBBBBBBBBBBBBBB....",
+    "....bbbbbbbbbbbbbbbbbbbbbbbb....",
+  ] },
 ];
 
 export const isAvatarId = (value: unknown): value is AvatarId =>
@@ -493,6 +527,7 @@ export function avatarById(id: string): PixelAvatarDef {
 /** Avatar por defecto para jugadores antiguos, según su clase/rol o emoji. */
 export function defaultAvatarFor(role = "", emoji = ""): AvatarId {
   const text = `${role} ${emoji}`.toLowerCase();
+  if (text.includes("stark") || text.includes("esmoquin") || text.includes("🤵")) return "niko-stark";
   if (text.includes("dragon") || text.includes("dragón") || text.includes("🐉")) return "dragon";
   if (text.includes("maga") || text.includes("mago") || text.includes("🧙") || text.includes("🔮")) return "maga";
   if (text.includes("arquera") || text.includes("arquero") || text.includes("🏹")) return "arquera";
