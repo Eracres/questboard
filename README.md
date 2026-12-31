@@ -40,23 +40,44 @@ https://questboard-rho.vercel.app — pública, sin registro y sin coste.
 - **Misiones especiales de un clic**: plantillas destacadas (p. ej. 🍇 «Las 12 uvas sin atragantarse», +120 XP, vence el 31 dic 2026 a las 23:59) que se añaden a la Taberna asignadas a Sergio sin duplicarse y sin tocar el progreso guardado. El botón **🤵 Añadir a Niko Stark** crea o actualiza su perfil (avatar pixel con esmoquin, pajarita y reactor ARC) sin duplicarlo ni borrar XP/hitos, y deja las 12 uvas en equipo Sergio + Niko: al completarla, cada uno gana 120 XP y cuenta para sus hitos.
 - **Guardado automático del progreso** en `localStorage` (con indicador «Progreso guardado») y **sincronización en tiempo real entre pestañas**
   (`BroadcastChannel` + evento `storage`): abre la demo en dos pestañas y mueve una misión.
+- **Tablero compartido de verdad** 👥: crea un tablero compartido y comparte el
+  enlace/código de invitación (`QB-XXXX-XXXX-XXXX`) con tu party; quien se una
+  desde cualquier móvil verá la misma party, misiones, XP e hitos, con
+  sincronización automática cada pocos segundos e indicador de conexión.
+  Al crear se sube tu tablero local actual; al unirte se descarga el compartido
+  (tu copia local queda como respaldo). Sin cuentas: el código es la credencial,
+  se guarda en la base de datos solo como hash SHA-256 y quien lo tenga puede
+  entrar, así que compártelo solo con tu party. Los guardados usan concurrencia
+  optimista (versión): si dos móviles guardan a la vez, el segundo recibe la
+  versión más reciente en vez de pisarla. Puedes salir a local cuando quieras.
+  Backend: API de Next.js + Neon PostgreSQL + Drizzle (`shared_boards`: estado
+  JSON versionado). Sin `DATABASE_URL` la demo local sigue funcionando y el
+  panel compartido avisa de que aún no está activado.
 - SEO básico: metadatos, Open Graph, sitemap y robots.
 - Tests de la lógica del tablero con `node:test`.
 
-## Tiempo real real: arquitectura preparada
+## Activar el tablero compartido (Neon + Vercel)
 
-La demo sincroniza entre pestañas del mismo navegador. Para colaboración entre personas
-distintas, la capa de estado (`src/lib/board.ts`, funciones puras) está pensada para
-sustituir el transporte local por un servicio de tiempo real sin tocar la UI:
+La demo local no necesita nada. Para compartir entre móviles:
 
-1. **Transporte**: websockets (p. ej. Pusher/Ably) o Supabase Realtime; cada acción
-   (`addQuest`, `moveQuest`, `addComment`…) se emite como evento y se aplica con las
-   mismas funciones puras en cada cliente.
-2. **Persistencia**: base de datos (Postgres) con tablas `boards`, `quests`, `comments`,
-   `members` y permisos por tablero.
-3. **Presencia**: avatares en vivo de quién está mirando el tablón.
-4. **Conflictos**: orden de eventos del servidor como fuente de verdad; la UI ya trata
-   el estado como inmutable, así que reconciliar es aplicar eventos en orden.
+1. En [Neon](https://console.neon.tech) crea un proyecto gratuito nuevo
+   (p. ej. `questboard`, región Europa) y copia su cadena de conexión
+   *pooled* desde **Connect**. No la pegues en el repo ni en un chat.
+2. Crea la tabla: pega `docs/shared-boards.sql` en el **SQL Editor** de Neon
+   y ejecútalo (es idempotente), o en local copia `.env.example` a
+   `.env.local`, pega ahí la cadena y ejecuta `npm run db:migrate`.
+3. En Vercel, proyecto `questboard` → **Settings → Environment Variables**,
+   añade `DATABASE_URL` con esa cadena en **Production** y **Preview**.
+4. Redespliega (o haz merge de la PR) y en la web pulsa
+   **👥 Crear tablero compartido**: se sube tu tablero actual y obtienes el
+   código/enlace de invitación para tu party.
+
+## Tiempo real: estado y evolución
+
+El compartido sincroniza por polling (cada 5 s) contra la API con estado
+versionado; es suficiente para una party pequeña y gratuito. Evolución posible:
+websockets (Pusher/Ably) para inmediatez, presencia en vivo y login opcional
+con permisos por tablero.
 
 ## Desarrollo
 
@@ -70,6 +91,6 @@ npm run build
 
 ## Roadmap
 
-- Salas compartidas con enlace de invitación y presencia en vivo.
+- Presencia en vivo y sincronización por websockets.
 - Login opcional y tableros privados por gremio.
 - Notificaciones de vencimiento y misiones recurrentes.
