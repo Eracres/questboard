@@ -145,7 +145,7 @@ export function seedBoard(now = Date.now()): BoardState {
   };
 }
 
-const SPECIAL_QUEST_IDS = new Set(["tpl-nochevieja-12-uvas-2026"]);
+const SPECIAL_QUEST_IDS = new Set(["tpl-nochevieja-12-uvas-2026", "tpl-reyes-botin-2027"]);
 
 /** Misiones especiales ya añadidas, devueltas a la Taberna sin progreso. */
 function preservedSpecialQuests(state: BoardState, players: Adventurer[]): Quest[] {
@@ -220,8 +220,11 @@ const LEGACY_DEMO_COLUMNS: Record<string, ColumnId> = {
 const SEED_QUEST_TITLES = new Map(CLEAN_QUESTS.map(([id, title]) => [id, title]));
 const normalizeQuestTitle = (title: string) => title.trim().toLowerCase().replace(/\s+/g, " ");
 const isSeedQuest = (q: Quest) => SEED_QUEST_TITLES.get(q.id) === q.title;
-const isSpecialQuest = (q: Quest) => SPECIAL_QUEST_IDS.has(q.id) ||
+const isUvasQuest = (q: Quest) => q.id === "tpl-nochevieja-12-uvas-2026" ||
   normalizeQuestTitle(q.title) === normalizeQuestTitle("Las 12 uvas sin atragantarse");
+const isReyesQuest = (q: Quest) => q.id === "tpl-reyes-botin-2027" ||
+  normalizeQuestTitle(q.title) === normalizeQuestTitle("Botín de Reyes");
+const isSpecialQuest = (q: Quest) => SPECIAL_QUEST_IDS.has(q.id) || isUvasQuest(q) || isReyesQuest(q);
 
 /**
  * Firma exacta del seed anterior al reset (migración v1): las 8 misiones de
@@ -234,8 +237,10 @@ export function isExactLegacyDemo(state: BoardState): boolean {
   const seedQuests = state.quests.filter((q) => !SPECIAL_QUEST_IDS.has(q.id));
   const specialQuests = state.quests.filter((q) => SPECIAL_QUEST_IDS.has(q.id));
   if (seedQuests.length !== CLEAN_QUESTS.length) return false;
-  if (specialQuests.length > 1) return false;
-  if (specialQuests.some((q) => q.title !== "Las 12 uvas sin atragantarse" || q.xp !== 120)) return false;
+  if (specialQuests.length > 2) return false;
+  if (specialQuests.some((q) => !(
+    (q.title === "Las 12 uvas sin atragantarse" && q.xp === 120) ||
+    (q.title === "Botín de Reyes" && q.xp === 150)))) return false;
   return CLEAN_QUESTS.every(([id, title, description, difficulty, assignee, tag, priority]) => {
     const q = seedQuests.find((item) => item.id === id);
     return Boolean(q) &&
@@ -272,7 +277,7 @@ export function isLegacyDemoProgress(state: BoardState): boolean {
   const ownQuests = state.quests.filter((q) => !isSeedQuest(q) && !isSpecialQuest(q));
   // Al menos 3 de las 8 misiones seed reconocibles (id + título), sin duplicados.
   if (seedQuests.length < 3 || new Set(seedQuests.map((q) => q.id)).size !== seedQuests.length) return false;
-  if (specialQuests.length > 1) return false;
+  if (specialQuests.length > 2) return false;
   // Lo completado tiene que ser seed: una misión propia/especial en botín ya
   // es progreso real y solo lo reinicia el botón manual. Lo propio en marcha
   // sí se devuelve a la Taberna (Sergio pidió todo reseteado, sin borrarlo).
@@ -393,7 +398,8 @@ export function addQuest(state: BoardState, input: QuestInput, now = Date.now())
 /* ---------- Misiones especiales (plantillas de un clic) ---------- */
 export interface SpecialQuestTemplate {
   id: string; emoji: string; title: string; description: string;
-  difficulty: Difficulty; tag: QuestTag; priority: Priority; dueDate: string;
+  difficulty: Difficulty; xp: number; tag: QuestTag; priority: Priority; dueDate: string;
+  eventLabel: string;
 }
 
 /** Plantillas reutilizables: se añaden al tablero guardado sin tocar el progreso. */
@@ -403,10 +409,24 @@ export const SPECIAL_QUEST_TEMPLATES: SpecialQuestTemplate[] = [
     emoji: "🍇",
     title: "Las 12 uvas sin atragantarse",
     description: "Misión de Nochevieja: comerse las 12 uvas al ritmo de las campanadas, sin atragantarse, antes de las 23:59 del 31 de diciembre. ¡Feliz año nuevo, héroe! 🎆",
-    difficulty: "media", // +120 XP
+    difficulty: "media",
+    xp: 120,
     tag: "suministros",
     priority: "alta",
     dueDate: "2026-12-31",
+    eventLabel: "Misión de Nochevieja",
+  },
+  {
+    id: "reyes-botin-2027",
+    emoji: "👑",
+    title: "Botín de Reyes",
+    description: "Misión de Reyes: la noche del 5 de enero deja la carta, los zapatos limpios y agua y algo de comer para los camellos; el 6, a recoger el botín sin pisar el carbón. ¡Que Melchor, Gaspar y Baltasar os traigan buen loot! 🐪",
+    difficulty: "media",
+    xp: 150,
+    tag: "suministros",
+    priority: "alta",
+    dueDate: "2027-01-06",
+    eventLabel: "Misión de Reyes",
   },
 ];
 
@@ -434,7 +454,7 @@ export function addSpecialQuest(state: BoardState, templateId: string, now = Dat
   const companions = state.players.filter((p) => p.id !== hero.id && (isNikoStarkPlayer(p) || isSweetChiliPlayer(p)));
   const quest: Quest = {
     id: templateQuestId(template.id), title: template.title, description: template.description,
-    column: "taberna", difficulty: template.difficulty, xp: XP_BY_DIFFICULTY[template.difficulty],
+    column: "taberna", difficulty: template.difficulty, xp: template.xp,
     assignee: hero.id, team: companions.map((p) => p.id), comments: [], tag: template.tag, priority: template.priority,
     dueDate: template.dueDate, completedAt: null,
   };
@@ -480,7 +500,7 @@ export function addNikoStark(state: BoardState, now = Date.now()): BoardState {
   const leadId = sergio?.id ?? players[0].id;
   next = {
     ...next,
-    quests: next.quests.map((q) => isSpecialQuest(q)
+    quests: next.quests.map((q) => isUvasQuest(q)
       ? { ...q, assignee: leadId, team: [...new Set([...questParticipants(q), leadId, nikoId])].filter((id) => id !== leadId && players.some((p) => p.id === id)) }
       : q),
   };
@@ -509,7 +529,7 @@ export const hasSweetChili = (state: BoardState): boolean => state.players.some(
 
 /** La misión de las 12 uvas del tablero, por id de plantilla o por título. */
 export const findUvasQuest = (state: BoardState): Quest | undefined =>
-  state.quests.find((q) => isSpecialQuest(q));
+  state.quests.find((q) => isUvasQuest(q));
 
 /** ¿Sweet_chili ya forma parte del equipo de las 12 uvas? */
 export function sweetChiliInUvasTeam(state: BoardState): boolean {
@@ -542,7 +562,7 @@ export function addSweetChiliToUvas(state: BoardState, now = Date.now()): BoardS
   const wanted = [leadId, niko?.id, sweetId].filter((id): id is string => Boolean(id));
   next = {
     ...next,
-    quests: next.quests.map((q) => isSpecialQuest(q)
+    quests: next.quests.map((q) => isUvasQuest(q)
       ? { ...q, assignee: leadId, team: [...new Set([...questParticipants(q), ...wanted])].filter((id) => id !== leadId && players.some((p) => p.id === id)) }
       : q),
   };
@@ -556,6 +576,73 @@ export function addSweetChiliToUvas(state: BoardState, now = Date.now()): BoardS
       : existing
         ? `🥷 Sweet_chili se une al equipo de las 12 uvas (${teamNames}): +120 XP para cada uno`
         : `🥷 Sweet_chili entra en la party como Asesino y se une al equipo de las 12 uvas (${teamNames}): +120 XP para cada uno`, now),
+  };
+}
+
+/* ---------- Misión especial: Botín de Reyes en equipo ---------- */
+export const REYES_TEMPLATE_ID = "reyes-botin-2027";
+
+/** La misión del Botín de Reyes del tablero, por id de plantilla o por título. */
+export const findReyesQuest = (state: BoardState): Quest | undefined =>
+  state.quests.find((q) => isReyesQuest(q));
+
+const findSergio = (players: Adventurer[]) =>
+  players.find((p) => p.id === "sergio") ?? players.find((p) => normalizeTitle(p.name) === "sergio");
+
+/** ¿El Botín de Reyes ya está en equipo Sergio + Niko Stark + Sweet_chili? */
+export function reyesTeamReady(state: BoardState): boolean {
+  const quest = findReyesQuest(state);
+  const sergio = findSergio(state.players);
+  const niko = state.players.find(isNikoStarkPlayer);
+  const sweet = state.players.find(isSweetChiliPlayer);
+  return Boolean(quest && sergio && niko && sweet &&
+    [sergio.id, niko.id, sweet.id].every((id) => questParticipants(quest).includes(id)));
+}
+
+/**
+ * Añade el Botín de Reyes en equipo Sergio + Niko Stark + Sweet_chili,
+ * usable en el tablero ya guardado/compartido: crea los perfiles que falten
+ * (Sergio Paladín, Niko Stark con esmoquin y reactor, Sweet_chili Asesino)
+ * sin duplicados y conservando id, avatar, XP e hitos de los que ya estén.
+ * Si la misión ya existe (por plantilla o creada a mano) no se duplica: se
+ * completa su equipo conservando columna, comentarios y progreso. Al
+ * completarla, cada uno gana +150 XP. Sincroniza como cualquier cambio de
+ * estado (localStorage + tablero compartido).
+ */
+export function addBotinDeReyes(state: BoardState, now = Date.now()): BoardState {
+  if (reyesTeamReady(state)) return state;
+  let players = [...state.players];
+  const ensure = (found: Adventurer | undefined, profile: Omit<Adventurer, "id">, preferredId: string, update = false): string => {
+    if (found) {
+      if (update) players = players.map((p) => p.id === found.id ? { ...p, ...profile } : p);
+      return found.id;
+    }
+    let id = preferredId;
+    if (players.some((p) => p.id === id)) id = `${preferredId}-${now}`;
+    players = [...players, { id, ...profile }];
+    return id;
+  };
+  const sergioId = ensure(findSergio(players),
+    { name: "Sergio", role: "Paladín del código", emoji: "🛡️", color: "#f59e0b", avatar: "paladin" }, "sergio");
+  const nikoFound = players.find((p) => p.id === "niko") ?? players.find((p) => isNikoName(p.name));
+  const nikoId = ensure(nikoFound, { ...NIKO_STARK_PROFILE }, "niko", true);
+  const sweetId = ensure(players.find(isSweetChiliPlayer), { ...SWEET_CHILI_PROFILE }, "sweet-chili");
+
+  let next: BoardState = { ...state, players };
+  if (!hasSpecialQuest(next, REYES_TEMPLATE_ID)) {
+    next = addSpecialQuest(next, REYES_TEMPLATE_ID, now);
+  }
+  const wanted = [sergioId, nikoId, sweetId];
+  next = {
+    ...next,
+    quests: next.quests.map((q) => isReyesQuest(q)
+      ? { ...q, xp: 150, dueDate: q.dueDate ?? "2027-01-06", assignee: sergioId,
+          team: [...new Set([...questParticipants(q), ...wanted])].filter((id) => id !== sergioId && players.some((p) => p.id === id)) }
+      : q),
+  };
+  return {
+    ...next,
+    activity: log(next, "👑 Botín de Reyes en equipo (Sergio + Niko Stark + Sweet_chili): +150 XP para cada uno el 6 de enero", now),
   };
 }
 

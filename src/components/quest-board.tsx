@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addComment, addNikoStark, addPlayer, addQuest, addSpecialQuest, addSweetChiliToUvas, findUvasQuest, hasSweetChili, sweetChiliInUvasTeam, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasNikoStark, hasSpecialQuest, questParticipants, SPECIAL_QUEST_TEMPLATES,
+  addBotinDeReyes, addComment, addNikoStark, addPlayer, addQuest, addSpecialQuest, addSweetChiliToUvas, findUvasQuest, hasSweetChili, reyesTeamReady, sweetChiliInUvasTeam, boardSummary, clampTutorialStep, COLUMNS, deletePlayer, deleteQuest, hasNikoStark, hasSpecialQuest, questParticipants, SPECIAL_QUEST_TEMPLATES,
   dueStatus, exportBoard, filterQuests, guildStats, importBoard, isLastTutorialStep, levelFromXp, moveQuest,
   loadBoardAndMigrate, looksLikeLegacyDemo, migrateBoardState, nextTutorialStep, parseBoard, partyXp, resetBoardAndSave, saveBoard, shouldApplyRemoteState, PLAYER_CLASSES, PLAYER_COLORS, playerAchievements,
   PIXEL_AVATARS, playerStats, prevTutorialStep, PRIORITIES, seedBoard, shouldShowTutorial, sortQuests, TAGS, todayKey,
@@ -541,22 +541,31 @@ export default function QuestBoard() {
 
       <div className="mt-4 grid gap-3" aria-label="Misiones especiales">
         {SPECIAL_QUEST_TEMPLATES.map((template) => {
-          const already = hasSpecialQuest(state, template.id);
+          const isReyes = template.id === "reyes-botin-2027";
+          const already = isReyes ? reyesTeamReady(state) : hasSpecialQuest(state, template.id);
+          const exists = hasSpecialQuest(state, template.id);
           return (
-            <div key={template.id} className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-purple-800/70 bg-gradient-to-r from-purple-950/80 to-stone-900 px-5 py-4">
+            <div key={template.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-3xl border px-5 py-4 ${isReyes ? "border-amber-800/70 bg-gradient-to-r from-amber-950/80 to-stone-900" : "border-purple-800/70 bg-gradient-to-r from-purple-950/80 to-stone-900"}`}>
               <div>
-                <p className="font-black">{template.emoji} Misión de Nochevieja: {template.title} <span className="text-amber-300">+120 XP</span></p>
-                <p className="mt-1 text-sm text-stone-300">Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, en la Taberna para Sergio{hasNikoStark(state) ? " y Niko Stark" : ""}{sweetChiliInUvasTeam(state) ? " y Sweet_chili" : ""}{(hasNikoStark(state) || sweetChiliInUvasTeam(state)) ? " en equipo (+120 XP para cada uno)" : ""}. Tu progreso no se toca.</p>
+                <p className="font-black">{template.emoji} {template.eventLabel}: {template.title} <span className="text-amber-300">+{template.xp} XP</span></p>
+                <p className="mt-1 text-sm text-stone-300">{isReyes
+                  ? "Prepara carta, zapatos y agua para los camellos la noche del 5 de enero y recoge el botín el 6: en la Taberna en equipo Sergio + Niko Stark + Sweet_chili (+150 XP para cada uno), creando los perfiles que falten sin duplicados. Tu progreso no se toca y se sincroniza en el tablero compartido."
+                  : <>Estrena el tablero esta noche: vence hoy, 31 de diciembre a las 23:59, en la Taberna para Sergio{hasNikoStark(state) ? " y Niko Stark" : ""}{sweetChiliInUvasTeam(state) ? " y Sweet_chili" : ""}{(hasNikoStark(state) || sweetChiliInUvasTeam(state)) ? " en equipo (+120 XP para cada uno)" : ""}. Tu progreso no se toca.</>}</p>
               </div>
               <button
                 disabled={already}
                 onClick={() => {
-                  setState((s) => addSpecialQuest(s, template.id));
+                  setState((s) => isReyes ? addBotinDeReyes(s) : addSpecialQuest(s, template.id));
                   clearFilters();
-                  setNotice(already ? "🍇 La misión de las 12 uvas ya está en tu tablero" : "🍇 ¡Misión de las 12 uvas añadida a la Taberna! Progreso guardado automáticamente");
+                  setNotice(isReyes
+                    ? "👑 ¡Botín de Reyes en equipo (Sergio + Niko Stark + Sweet_chili)! +150 XP para cada uno y progreso guardado automáticamente"
+                    : exists ? "🍇 La misión de las 12 uvas ya está en tu tablero" : "🍇 ¡Misión de las 12 uvas añadida a la Taberna! Progreso guardado automáticamente");
                 }}
-                className="rounded-full bg-purple-600 px-5 py-2.5 font-bold text-white hover:bg-purple-500 disabled:cursor-default disabled:bg-stone-700 disabled:text-stone-300">
-                {already ? "✅ Ya está en tu tablero" : "🍇 Añadir misión de las 12 uvas"}
+                className={`rounded-full px-5 py-2.5 font-bold text-white disabled:cursor-default disabled:bg-stone-700 disabled:text-stone-300 ${isReyes ? "bg-amber-600 hover:bg-amber-500" : "bg-purple-600 hover:bg-purple-500"}`}>
+                {already
+                  ? isReyes ? "✅ Botín de Reyes en equipo" : "✅ Ya está en tu tablero"
+                  : isReyes ? exists ? "👑 Completar el equipo de Reyes" : "👑 Añadir Botín de Reyes en equipo"
+                  : "🍇 Añadir misión de las 12 uvas"}
               </button>
             </div>
           );
